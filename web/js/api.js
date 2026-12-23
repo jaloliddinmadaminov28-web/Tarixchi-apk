@@ -17,6 +17,9 @@
     subjects: () => call('/subjects'),
     topics: (slug) => call(`/subjects/${slug}/topics`),
     questions: (id) => call(`/topics/${id}/questions`),
+    stats: () => call('/me/stats'),
+    mistakes: () => call('/mistakes'),
+    mistakesSubmit: (answers) => call('/mistakes/submit', { method: 'POST', body: JSON.stringify({ answers }) }),
     submit: (id, answers) => call(`/topics/${id}/submit`, { method: 'POST', body: JSON.stringify({ answers }) }),
   } : { demo: true, store, ...window.MockApi };
 })();

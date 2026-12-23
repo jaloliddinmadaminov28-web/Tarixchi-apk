@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS mistakes (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
   wrong_count INTEGER NOT NULL DEFAULT 1,
+  box INTEGER NOT NULL DEFAULT 0,   -- oraliqli takrorlash bosqichi (0..3)
   next_review TEXT,
   PRIMARY KEY (user_id, question_id)
 );

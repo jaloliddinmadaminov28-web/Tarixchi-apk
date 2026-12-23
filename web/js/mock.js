@@ -14,7 +14,7 @@
     3: [["Amir Temur qaysi yilda tug'ilgan?", ['1336-yil', '1370-yil', '1405-yil', '1219-yil'], 0, "Amir Temur 1336-yil 9-aprelda Kesh (Shahrisabz) yaqinida tug'ilgan. 1370 — taxtga chiqqan yil."],
         ["Ulug'bek rasadxonasi qaysi shaharda qurilgan?", ['Samarqand', 'Buxoro', 'Xiva', 'Toshkent'], 0, "Ulug'bek rasadxonasi Samarqandda 1420-yillarda qurilgan."]],
   };
-  const best = {}; let dinor = 120; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
+  const best = {}; const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
   window.MockApi = {
     me: () => delay({ id: 0, name: 'Sardor', role: 'student', dinor, streak: 3 }),
     subjects: () => delay(subjects),
@@ -25,11 +25,24 @@
         prevOk = (best[id] ?? 0) >= 70; return t;
       }));
     },
-    questions: (id) => delay((Q[id] || []).map((q, i) => ({ id: id * 100 + i, text: q[0], options: q[1] }))),
+    questions: (id) => delay((Q[Number(id)] || []).map((q, i) => ({ id: id * 100 + i, text: q[0], options: q[1] }))),
+    stats: () => delay({ dinor, streak: 3, tests, accuracy: tot ? Math.round(100 * sc / tot) : null, mistakes: { total: mist.size, due: mist.size },
+      recent: hist.slice(0, 5), tx: tx.slice(0, 5),
+      weak: Object.entries(best).filter(([, v]) => v < 70).map(([id, v]) => ({ id: +id, title: (topics['uz-tarix'].find((x) => x[0] === +id) || [0, 'Mavzu'])[1], best: v })).slice(0, 3) }),
+    mistakes: () => delay([...mist].map((qid) => { const tid = Math.floor(qid / 100), q = Q[tid][qid - tid * 100]; return { id: qid, text: q[0], options: q[1] }; })),
+    mistakesSubmit: (answers) => {
+      const review = answers.map((a) => { const tid = Math.floor(a.qid / 100), q = Q[tid][a.qid - tid * 100]; const ok = a.choice === q[2]; if (ok) mist.delete(a.qid); return { qid: a.qid, ok, correct: q[2], explanation: q[3] }; });
+      const score = review.filter((r) => r.ok).length; dinor += score * 2;
+      return delay({ score, total: review.length, pct: Math.round(100 * score / review.length), reward: score * 2, review, remaining: mist.size });
+    },
     submit: (id, answers) => {
+      id = Number(id);
       const review = answers.map((a) => { const q = Q[id][a.qid - id * 100]; return { qid: a.qid, ok: a.choice === q[2], correct: q[2], explanation: q[3] }; });
       const score = review.filter((r) => r.ok).length, total = review.length, pct = Math.round(100 * score / total);
-      best[id] = Math.max(best[id] ?? 0, pct); dinor += score * 5;
+      best[id] = Math.max(best[id] ?? 0, pct); dinor += score * 5; tests++; sc += score; tot += total;
+      review.filter((r) => !r.ok).forEach((r) => mist.add(r.qid));
+      hist.unshift({ title: (topics['uz-tarix'].find((x) => x[0] === id) || [0, 'Mavzu'])[1], score, total, created_at: new Date().toISOString() });
+      if (score) tx.unshift({ amount: score * 5, reason: 'test', created_at: new Date().toISOString() });
       return delay({ score, total, pct, reward: score * 5, review });
     },
   };

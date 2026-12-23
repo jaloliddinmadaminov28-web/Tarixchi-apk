@@ -34,6 +34,23 @@ async function authUser(req, env) {
     `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > datetime('now')`
   ).bind(th).first();
 }
+// Javoblarni tozalash: takrorlar olib tashlanadi, 1..50 ta, butun sonlar bo'lishi shart
+function dedupe(answers) {
+  if (!Array.isArray(answers) || !answers.length || answers.length > 50) return null;
+  const seen = new Set();
+  const out = [];
+  for (const a of answers) {
+    const qid = Number(a && a.qid), choice = Number(a && a.choice);
+    if (!Number.isInteger(qid) || !Number.isInteger(choice) || seen.has(qid)) continue;
+    seen.add(qid);
+    out.push({ qid, choice });
+  }
+  return out.length ? out : null;
+}
+// Kunlik seriya (O'zbekiston kuni: UTC+5)
+const streakStmt = (env, uid) => env.DB.prepare(
+  `UPDATE users SET streak = CASE WHEN last_active = date('now','+5 hours') THEN streak WHEN last_active = date('now','+5 hours','-1 day') THEN streak + 1 ELSE 1 END,
+   last_active = date('now','+5 hours') WHERE id = ?`).bind(uid);
 const rank = { student: 1, teacher: 2, admin: 3 };
 
 // Mavzu ochiq: birinchi mavzu doim ochiq; keyingisi oldingisidan >= unlock_pct natija bo'lsa.
@@ -111,38 +128,112 @@ export default {
       if (m && req.method === 'POST') {
         const topicId = Number(m[1]);
         if (!(await isUnlocked(env, user, topicId))) return json({ error: 'locked' }, 403, h);
-        const { answers } = await req.json(); // [{qid, choice}]
-        if (!Array.isArray(answers) || !answers.length || answers.length > 50) return json({ error: 'bad_request' }, 400, h);
-        const ids = [...new Set(answers.map((a) => Number(a.qid)))];
+        const body = await req.json();
+        const given = dedupe(body.answers);
+        if (!given) return json({ error: 'bad_request' }, 400, h);
         const { results: qs } = await env.DB.prepare(
-          `SELECT id, correct, explanation FROM questions WHERE topic_id = ? AND id IN (${ids.map(() => '?').join(',')})`
-        ).bind(topicId, ...ids).all();
+          `SELECT id, correct, explanation FROM questions WHERE topic_id = ? AND id IN (${given.map(() => '?').join(',')})`
+        ).bind(topicId, ...given.map((a) => a.qid)).all();
         const byId = new Map(qs.map((q) => [q.id, q]));
         let score = 0;
         const review = [];
         const stmts = [];
-        for (const a of answers) {
-          const q = byId.get(Number(a.qid));
+        for (const a of given) {
+          const q = byId.get(a.qid);
           if (!q) continue;
-          const ok = Number(a.choice) === q.correct;
+          const ok = a.choice === q.correct;
           if (ok) score++;
           else
             stmts.push(env.DB.prepare(
-              `INSERT INTO mistakes (user_id, question_id, next_review) VALUES (?, ?, datetime('now','+1 day'))
-               ON CONFLICT(user_id, question_id) DO UPDATE SET wrong_count = wrong_count + 1, next_review = datetime('now','+1 day')`
+              `INSERT INTO mistakes (user_id, question_id, box, next_review) VALUES (?, ?, 0, datetime('now','+1 day'))
+               ON CONFLICT(user_id, question_id) DO UPDATE SET wrong_count = wrong_count + 1, box = 0, next_review = datetime('now','+1 day')`
             ).bind(user.id, q.id));
           review.push({ qid: q.id, ok, correct: q.correct, explanation: q.explanation });
         }
         const total = review.length;
         if (!total) return json({ error: 'no_valid_answers' }, 400, h);
-        const reward = score * 5;
+        // Mukofot: bir mavzu uchun kuniga 3 ta urinishgacha (dinor "fermasi"dan himoya)
+        const today = await env.DB.prepare(
+          `SELECT COUNT(*) AS c FROM attempts WHERE user_id = ? AND topic_id = ? AND date(created_at,'+5 hours') = date('now','+5 hours')`
+        ).bind(user.id, topicId).first();
+        const reward = today.c < 3 ? score * 5 : 0;
         stmts.push(env.DB.prepare('INSERT INTO attempts (user_id, topic_id, score, total) VALUES (?, ?, ?, ?)').bind(user.id, topicId, score, total));
+        stmts.push(streakStmt(env, user.id));
         if (reward) {
           stmts.push(env.DB.prepare('UPDATE users SET dinor = dinor + ? WHERE id = ?').bind(reward, user.id));
           stmts.push(env.DB.prepare(`INSERT INTO wallet_tx (user_id, amount, reason) VALUES (?, ?, 'test')`).bind(user.id, reward));
         }
         await env.DB.batch(stmts);
         return json({ score, total, pct: Math.round((100 * score) / total), reward, review }, 200, h);
+      }
+
+      // Xatolar daftari: oraliqli takrorlash (1, 3, 7, 14 kun)
+      if (path === '/mistakes' && req.method === 'GET') {
+        const { results } = await env.DB.prepare(
+          `SELECT q.id, q.text, q.options FROM mistakes m JOIN questions q ON q.id = m.question_id
+           WHERE m.user_id = ? AND m.next_review <= datetime('now') ORDER BY m.next_review LIMIT 10`
+        ).bind(user.id).all();
+        return json(results.map((q) => ({ id: q.id, text: q.text, options: JSON.parse(q.options) })), 200, h);
+      }
+      if (path === '/mistakes/submit' && req.method === 'POST') {
+        const body = await req.json();
+        const given = dedupe(body.answers);
+        if (!given) return json({ error: 'bad_request' }, 400, h);
+        const { results: rows } = await env.DB.prepare(
+          `SELECT q.id, q.correct, q.explanation, m.box FROM mistakes m JOIN questions q ON q.id = m.question_id
+           WHERE m.user_id = ? AND m.next_review <= datetime('now') AND q.id IN (${given.map(() => '?').join(',')})`
+        ).bind(user.id, ...given.map((a) => a.qid)).all();
+        const byId = new Map(rows.map((r) => [r.id, r]));
+        const DAYS = [1, 3, 7, 14];
+        const stmts = [];
+        const review = [];
+        let score = 0;
+        for (const a of given) {
+          const r = byId.get(a.qid);
+          if (!r) continue;
+          const ok = a.choice === r.correct;
+          if (ok) {
+            score++;
+            const box = r.box + 1;
+            stmts.push(box >= DAYS.length
+              ? env.DB.prepare('DELETE FROM mistakes WHERE user_id = ? AND question_id = ?').bind(user.id, r.id)
+              : env.DB.prepare(`UPDATE mistakes SET box = ?, next_review = datetime('now', ?) WHERE user_id = ? AND question_id = ?`)
+                  .bind(box, `+${DAYS[box]} days`, user.id, r.id));
+          } else {
+            stmts.push(env.DB.prepare(`UPDATE mistakes SET box = 0, wrong_count = wrong_count + 1, next_review = datetime('now','+1 day') WHERE user_id = ? AND question_id = ?`).bind(user.id, r.id));
+          }
+          review.push({ qid: r.id, ok, correct: r.correct, explanation: r.explanation });
+        }
+        const total = review.length;
+        if (!total) return json({ error: 'no_valid_answers' }, 400, h);
+        const reward = score * 2;
+        stmts.push(streakStmt(env, user.id));
+        if (reward) {
+          stmts.push(env.DB.prepare('UPDATE users SET dinor = dinor + ? WHERE id = ?').bind(reward, user.id));
+          stmts.push(env.DB.prepare(`INSERT INTO wallet_tx (user_id, amount, reason) VALUES (?, ?, 'xatolar')`).bind(user.id, reward));
+        }
+        await env.DB.batch(stmts);
+        const left = await env.DB.prepare(`SELECT COUNT(*) AS c FROM mistakes WHERE user_id = ? AND next_review <= datetime('now')`).bind(user.id).first();
+        return json({ score, total, pct: Math.round((100 * score) / total), reward, review, remaining: left.c }, 200, h);
+      }
+
+      if (path === '/me/stats' && req.method === 'GET') {
+        const agg = await env.DB.prepare('SELECT COUNT(*) AS tests, COALESCE(SUM(score),0) AS s, COALESCE(SUM(total),0) AS t FROM attempts WHERE user_id = ?').bind(user.id).first();
+        const mist = await env.DB.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(next_review <= datetime('now')),0) AS due FROM mistakes WHERE user_id = ?`).bind(user.id).first();
+        const { results: recent } = await env.DB.prepare(
+          `SELECT t.title, a.score, a.total, a.created_at FROM attempts a JOIN topics t ON t.id = a.topic_id WHERE a.user_id = ? ORDER BY a.id DESC LIMIT 5`
+        ).bind(user.id).all();
+        const { results: weak } = await env.DB.prepare(
+          `SELECT t.id, t.title, ROUND(MAX(100.0 * a.score / a.total)) AS best FROM attempts a JOIN topics t ON t.id = a.topic_id
+           WHERE a.user_id = ? GROUP BY t.id HAVING best < 70 ORDER BY best LIMIT 3`
+        ).bind(user.id).all();
+        const { results: tx } = await env.DB.prepare('SELECT amount, reason, created_at FROM wallet_tx WHERE user_id = ? ORDER BY id DESC LIMIT 5').bind(user.id).all();
+        const fresh = await env.DB.prepare('SELECT dinor, streak FROM users WHERE id = ?').bind(user.id).first();
+        return json({
+          dinor: fresh.dinor, streak: fresh.streak, tests: agg.tests,
+          accuracy: agg.t ? Math.round((100 * agg.s) / agg.t) : null,
+          mistakes: { total: mist.total, due: mist.due }, recent, weak, tx,
+        }, 200, h);
       }
 
       // O'qituvchi: savollarni ommaviy yuklash

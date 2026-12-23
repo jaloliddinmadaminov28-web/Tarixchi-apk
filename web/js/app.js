@@ -32,6 +32,29 @@
   applyTheme(A.store.get('theme') || 'light');
   const themeBtn = () => h('button', { class: 'pill', 'aria-label': 'Tungi/kunduzgi rejim', onclick: () => { applyTheme(theme() === 'dark' ? 'light' : 'dark'); route(); } }, theme() === 'dark' ? '☀️' : '🌙');
 
+  // Umumiy test dvigateli: savollarni birma-bir ko'rsatadi, javoblarni yig'ib serverga yuboradi.
+  // To'g'ri javob test davomida ko'rsatilmaydi (server yakunda tekshiradi).
+  function runQuiz(qs, submit, exitHref) {
+    const answers = []; let i = 0;
+    const render = () => {
+      const q = qs[i]; let picked = null;
+      const opts = q.options.map((o, k) => h('button', { class: 'opt', 'aria-pressed': 'false', onclick: () => {
+        if (picked !== null) return; picked = k;
+        opts.forEach((b, j) => { b.classList.toggle('ok', j === k); b.setAttribute('aria-pressed', j === k ? 'true' : 'false'); });
+        answers.push({ qid: q.id, choice: k });
+        const next = h('button', { class: 'btn', style: 'margin-top:8px', onclick: async (e) => {
+          if (++i < qs.length) return render();
+          e.target.disabled = true; loading();
+          try { const r = await submit(answers); last = { ...r, kind: exitHref === '#/results' ? 'mistakes' : 'test' }; route('#/result'); } catch (err) { fail(); }
+        } }, i + 1 < qs.length ? 'Keyingi savol' : 'Yakunlash');
+        $app.querySelector('main').append(next); next.focus();
+      } }, o));
+      show(h('div', { class: 'row' }, h('a', { class: 'pill', href: exitHref, 'aria-label': 'Chiqish' }, '✕'), h('span', { class: 'mu' }, `Savol ${i + 1} / ${qs.length}`)),
+        bar(Math.round(100 * i / qs.length)), h('h1', { style: 'font-size:21px;line-height:28px' }, q.text), opts);
+    };
+    render();
+  }
+
   const screens = {
     async home() {
       setNav('home'); loading();
@@ -74,33 +97,41 @@
       setNav(null); loading();
       const qs = await A.questions(id);
       if (!qs.length) return show(h('p', null, 'Bu mavzuda hali savol yo\'q.'), h('a', { class: 'btn', href: '#/subjects' }, 'Orqaga'));
-      const answers = []; let i = 0;
-      const render = () => {
-        const q = qs[i]; let picked = null;
-        const opts = q.options.map((o, k) => h('button', { class: 'opt', onclick: () => {
-          if (picked !== null) return; picked = k;
-          opts.forEach((b, j) => b.classList.toggle('ok', j === k)); // to'g'ri javob faqat yakunda ko'rsatiladi
-          answers.push({ qid: q.id, choice: k });
-          const next = h('button', { class: 'btn', style: 'margin-top:8px', onclick: async () => {
-            if (++i < qs.length) return render();
-            loading(); try { last = await A.submit(id, answers); last.topicId = id; route('#/results'); } catch (e) { fail(); }
-          } }, i + 1 < qs.length ? 'Keyingi savol' : 'Yakunlash');
-          $app.querySelector('main').append(next); next.focus();
-        } }, o));
-        show(h('div', { class: 'row' }, h('a', { class: 'pill', href: '#/subjects', 'aria-label': 'Chiqish' }, '✕'), h('span', { class: 'mu' }, `Savol ${i + 1} / ${qs.length}`)),
-          bar(Math.round(100 * i / qs.length)), h('h1', { style: 'font-size:21px;line-height:28px' }, q.text), opts);
-      };
-      render();
+      runQuiz(qs, (answers) => A.submit(id, answers), '#/subjects');
+    },
+    async mistakes() {
+      setNav('results'); loading();
+      const qs = await A.mistakes();
+      if (!qs.length) return show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/results', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Xatolar daftari')),
+        h('div', { class: 'card' }, h('span', { class: 'ico' }, '🎉'), h('span', null, h('b', null, 'Takrorlash uchun savol yo\'q'), h('div', { class: 'mu' }, 'Xato qilingan savollar ertasi kuni qaytadi.'))));
+      setNav(null);
+      runQuiz(qs, (answers) => A.mistakesSubmit(answers), '#/results');
     },
     async results() {
-      setNav('results');
-      if (!last) { const me = await A.me(); return show(h('h1', null, 'Natijalar'), h('div', { class: 'card' }, h('span', { class: 'ico' }, '🪙'), h('span', null, h('b', null, me.dinor + ' dinor'), h('div', { class: 'mu' }, `🔥 ${me.streak} kunlik seriya`))), h('p', { class: 'mu' }, 'Hali test yechilmagan.'), h('a', { class: 'btn', href: '#/subjects' }, 'Testni boshlash')); }
+      setNav('results'); loading();
+      const s = await A.stats();
+      const stat = (v, l) => h('div', { class: 'card', style: 'flex-direction:column;align-items:flex-start;gap:2px;padding:12px' }, h('b', { style: 'font-size:20px' }, v), h('span', { class: 'mu' }, l));
+      show(h('h1', null, 'Natijalar'),
+        h('div', { class: 'grid', style: 'grid-template-columns:repeat(3,1fr)' }, stat(s.tests, 'Yechilgan test'), stat(s.accuracy == null ? '—' : s.accuracy + '%', "To'g'ri javob"), stat(s.streak + ' kun', 'Seriya')),
+        h('div', { class: 'card' }, h('span', { class: 'ico' }, '🪙'), h('span', { class: 'grow' }, h('b', null, s.dinor + ' dinor'), h('div', { class: 'mu' }, s.tx.length ? `Oxirgi: +${s.tx[0].amount}` : 'Test yechib dinor to\'plang'))),
+        h('a', { class: 'card', href: '#/mistakes', style: s.mistakes.due ? 'border-color:var(--gold)' : '' }, h('span', { class: 'ico' }, '📓'),
+          h('span', { class: 'grow' }, h('b', null, 'Xatolar ustida ishlash'), h('div', { class: 'mu' }, s.mistakes.due ? `${s.mistakes.due} ta savol takrorlashni kutyapti` : s.mistakes.total ? 'Hozircha takrorlash vaqti kelmagan' : 'Xato yo\'q')),
+          s.mistakes.due ? h('span', { class: 'btn', style: 'min-height:36px;padding:0 14px' }, 'Boshlash') : null),
+        s.weak.length ? h('section', null, h('h2', null, 'Zaif mavzular'), s.weak.map((w) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;margin-bottom:8px' }, h('div', { class: 'row' }, h('span', null, w.title), h('b', null, w.best + '%')), bar(w.best)))) : null,
+        s.recent.length ? h('section', null, h('h2', null, 'Oxirgi testlar'), s.recent.map((r) => h('div', { class: 'card', style: 'margin-bottom:8px' }, h('span', { class: 'grow' }, h('b', null, r.title), h('div', { class: 'mu' }, String(r.created_at).slice(0, 10))), h('b', null, `${r.score}/${r.total}`)))) : h('p', { class: 'mu' }, 'Hali test yechilmagan.'));
+    },
+    result() {
+      setNav(null);
       const r = last;
-      show(h('h1', null, 'Test natijasi'),
+      if (!r) return route('#/results');
+      show(h('h1', null, r.kind === 'mistakes' ? 'Takrorlash natijasi' : 'Test natijasi'),
         h('section', { class: 'hero' }, h('div', { style: 'font-size:40px;font-weight:700' }, r.pct + '%'), h('div', null, `${r.score} / ${r.total} to'g'ri · +${r.reward} dinor`),
-          h('div', null, r.pct >= 70 ? '🎉 Keyingi mavzu ochildi!' : 'Keyingi mavzuni ochish uchun 70% kerak.')),
+          r.kind === 'mistakes' ? h('div', null, r.remaining ? `Takrorlash uchun yana ${r.remaining} ta savol qoldi.` : 'Hamma savol takrorlandi! 🎉')
+                                : h('div', null, r.pct >= 70 ? '🎉 Keyingi mavzu ochildi!' : 'Keyingi mavzuni ochish uchun 70% kerak.')),
         r.review.map((x, n) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch' }, h('b', null, `${n + 1}-savol: ${x.ok ? "To'g'ri ✅" : "Noto'g'ri ❌"}`), x.explanation && h('div', { class: 'mu' }, x.explanation))),
-        h('a', { class: 'btn', href: '#/subjects' }, 'Fanlarga qaytish'));
+        r.kind === 'mistakes' && r.remaining ? h('a', { class: 'btn', href: '#/mistakes' }, 'Davom etish') : null,
+        h('a', { class: r.kind === 'mistakes' ? 'btn ghost' : 'btn', href: r.kind === 'mistakes' ? '#/results' : '#/subjects' }, r.kind === 'mistakes' ? 'Natijalarga' : 'Fanlarga qaytish'),
+        r.kind !== 'mistakes' && r.review.some((x) => !x.ok) ? h('a', { class: 'btn ghost', href: '#/results' }, 'Xatolar daftari') : null);
     },
     login() {
       setNav(null);
