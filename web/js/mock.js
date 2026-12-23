@@ -16,7 +16,7 @@
   };
   const best = {}; const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
   window.MockApi = {
-    me: () => delay({ id: 0, name: 'Sardor', role: 'student', dinor, streak: 3 }),
+    me: () => delay({ id: 0, name: 'Sardor', role: 'teacher', dinor, streak: 3 }),
     subjects: () => delay(subjects),
     topics: (slug) => {
       let prevOk = true;
@@ -26,6 +26,16 @@
       }));
     },
     questions: (id) => delay((Q[Number(id)] || []).map((q, i) => ({ id: id * 100 + i, text: q[0], options: q[1] }))),
+    teacherOverview: () => delay({ students: 28, active7: 24, accuracy: 74, weak: [{ id: 3, title: 'Amir Temur davri', pct: 41, attempts: 12 }, { id: 2, title: "Ilk o'rta asrlar", pct: 58, attempts: 9 }],
+      attention: [{ id: 5, name: 'Bobur Karimov', reason: 'low', pct: 38 }, { id: 6, name: 'Nilufar Rahimova', reason: 'inactive', last_active: null }] }),
+    teacherTopics: () => delay(Object.entries(topics).flatMap(([slug, list]) => list.map(([id, title]) => ({ id, title, subject_slug: slug, subject: subjects.find((s) => s.slug === slug).title, questions: (Q[id] || []).length })))
+      .concat(subjects.filter((s) => s.active && !topics[s.slug]).map((s, i) => ({ id: 1000 + i, title: 'Birinchi mavzu', subject_slug: s.slug, subject: s.title, questions: 0 })))),
+    createTopic: (slug, title) => { const list = (topics[slug] = topics[slug] || []); const id = 2000 + list.length; list.push([id, title]); return delay({ id, existed: false }); },
+    teacherQuestions: (id) => delay((Q[id] || []).map((q, i) => ({ id: id * 100 + i, text: q[0], options: q[1], correct: q[2], explanation: q[3] }))),
+    deleteQuestions: (ids) => { ids.forEach((qid) => { const tid = Math.floor(qid / 100); if (Q[tid]) Q[tid][qid - tid * 100] = null; }); Object.keys(Q).forEach((k) => { Q[k] = Q[k].filter(Boolean); }); return delay({ deleted: ids.length }); },
+    importQuestions: (id, qs) => { const cur = (Q[id] = Q[id] || []); const seen = new Set(cur.map((q) => q[0].toLowerCase())); let added = 0;
+      qs.forEach((q) => { if (!seen.has(q.text.toLowerCase())) { seen.add(q.text.toLowerCase()); cur.push([q.text, q.options, q.correct, q.explanation || null]); added++; } });
+      return delay({ added, skipped: qs.length - added }); },
     stats: () => delay({ dinor, streak: 3, tests, accuracy: tot ? Math.round(100 * sc / tot) : null, mistakes: { total: mist.size, due: mist.size },
       recent: hist.slice(0, 5), tx: tx.slice(0, 5),
       weak: Object.entries(best).filter(([, v]) => v < 70).map(([id, v]) => ({ id: +id, title: (topics['uz-tarix'].find((x) => x[0] === +id) || [0, 'Mavzu'])[1], best: v })).slice(0, 3) }),

@@ -172,3 +172,61 @@ test('ustoz savol yuklaydi, o\'quvchi yuklay olmaydi, noto\'g\'ri savol rad etil
   assert.equal(bad.status, 400);
   assert.equal(r.prepare('SELECT COUNT(*) c FROM questions WHERE topic_id=2').get().c, 2);
 });
+
+test('ustoz paneli: umumiy ko\'rsatkichlar, e\'tibor talab qiluvchilar, zaif mavzular', async () => {
+  const { call, r } = setup();
+  r.exec(`INSERT INTO users (id,tg_id,name,role) VALUES (3,'3','Sust','student'),(4,'4','Yangi','student');
+          UPDATE users SET last_active = date('now','+5 hours') WHERE id=1;`);
+  const wrong = correctAll(r, 1).map((a) => ({ ...a, choice: (a.choice + 1) % 3 }));
+  r.prepare(`INSERT INTO sessions VALUES (?,3,datetime('now','+1 day'))`).run(sha('tok3'));
+  for (let i = 0; i < 3; i++) await call('POST', '/topics/1/submit', 'tok1', { answers: wrong });
+  await call('POST', '/topics/1/submit', 'tok3', { answers: correctAll(r, 1) });
+  assert.equal((await call('GET', '/teacher/overview', 'tok1')).status, 403);
+  const o = (await call('GET', '/teacher/overview', 'tok2')).body;
+  assert.equal(o.students, 3);
+  assert.equal(o.active7, 2);
+  assert.equal(o.accuracy, Math.round((100 * 4) / 16));
+  assert.equal(o.weak[0].title, 'T1');
+  const names = o.attention.map((x) => x.name).sort();
+  assert.deepEqual(names, ['Ali', 'Yangi']); // Ali: past natija; Yangi: hech qachon faol bo'lmagan
+  assert.equal(o.attention.find((x) => x.name === 'Ali').reason, 'low');
+});
+
+test('mavzu yaratish va ommaviy import: takrorlar o\'tkazib yuboriladi', async () => {
+  const { call, r } = setup();
+  assert.equal((await call('POST', '/teacher/topics', 'tok1', { subject_slug: 'uz', title: 'X' })).status, 403);
+  const t = (await call('POST', '/teacher/topics', 'tok2', { subject_slug: 'uz', title: '  Yangi mavzu ' })).body;
+  assert.equal(t.existed, false);
+  assert.equal((await call('POST', '/teacher/topics', 'tok2', { subject_slug: 'uz', title: 'Yangi mavzu' })).body.existed, true);
+  assert.equal((await call('POST', '/teacher/topics', 'tok2', { subject_slug: 'yoq', title: 'X' })).status, 400);
+  const qs = [
+    { text: 'Birinchi?', options: ['a', 'b', 'c'], correct: 2, explanation: 'Izoh' },
+    { text: ' birinchi? ', options: ['a', 'b'], correct: 0 },   // takror (bo'sh joy va harf farqi)
+    { text: 'Ikkinchi?', options: ['a', 'b'], correct: 1 },
+  ];
+  const res = await call('POST', '/questions/import', 'tok2', { topic_id: t.id, questions: qs });
+  assert.deepEqual(res.body, { added: 2, skipped: 1 });
+  assert.deepEqual((await call('POST', '/questions/import', 'tok2', { topic_id: t.id, questions: qs })).body, { added: 0, skipped: 3 });
+  assert.equal((await call('POST', '/questions/import', 'tok2', { topic_id: 999, questions: qs })).status, 404);
+  for (const bad of [{ text: '', options: ['a', 'b'], correct: 0 }, { text: 'x', options: ['a'], correct: 0 }, { text: 'x', options: ['a', ''], correct: 0 }, { text: 'x', options: ['a', 'b'], correct: '1' }])
+    assert.equal((await call('POST', '/questions/import', 'tok2', { topic_id: t.id, questions: [bad] })).status, 400);
+  const list = (await call('GET', `/teacher/topics/${t.id}/questions`, 'tok2')).body;
+  assert.equal(list.length, 2);
+  assert.equal(list[0].correct, 2);
+  const topics = (await call('GET', '/teacher/topics', 'tok2')).body;
+  assert.equal(topics.find((x) => x.id === t.id).questions, 2);
+  assert.equal((await call('POST', '/teacher/questions/delete', 'tok2', { ids: [list[0].id] })).body.deleted, 1);
+  assert.equal(r.prepare('SELECT COUNT(*) c FROM questions WHERE topic_id=?').get(t.id).c, 1);
+});
+
+test('admin rol beradi; ustoz bera olmaydi; o\'zini o\'zgartira olmaydi', async () => {
+  const { call, r } = setup();
+  r.exec(`INSERT INTO users (id,tg_id,name,role) VALUES (9,'900','Admin','admin')`);
+  r.prepare(`INSERT INTO sessions VALUES (?,9,datetime('now','+1 day'))`).run(sha('tokA'));
+  assert.equal((await call('POST', '/admin/role', 'tok2', { tg_id: '1', role: 'teacher' })).status, 403);
+  assert.equal((await call('POST', '/admin/role', 'tokA', { tg_id: '1', role: 'teacher' })).body.role, 'teacher');
+  assert.equal((await call('POST', '/admin/role', 'tokA', { tg_id: '1', role: 'boss' })).status, 400);
+  assert.equal((await call('POST', '/admin/role', 'tokA', { tg_id: '900', role: 'student' })).status, 400);
+  assert.equal((await call('POST', '/admin/role', 'tokA', { tg_id: '777', role: 'teacher' })).status, 404);
+  assert.equal((await call('GET', '/teacher/overview', 'tok1')).status, 200); // endi ustoz
+});

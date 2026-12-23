@@ -236,18 +236,108 @@ export default {
         }, 200, h);
       }
 
-      // O'qituvchi: savollarni ommaviy yuklash
-      if (path === '/questions/import' && req.method === 'POST') {
+      // ---------- O'qituvchi / admin ----------
+      if (path.startsWith('/teacher') || path === '/questions/import' || path.startsWith('/admin')) {
         if (rank[user.role] < rank.teacher) return json({ error: 'forbidden' }, 403, h);
+      }
+
+      if (path === '/teacher/overview' && req.method === 'GET') {
+        const grade = Number(url.searchParams.get('grade')) || null;
+        const gf = grade ? 'AND u.grade = ?' : '';
+        const gb = grade ? [grade] : [];
+        const tot = await env.DB.prepare(`SELECT COUNT(*) AS n FROM users u WHERE u.role = 'student' ${gf}`).bind(...gb).first();
+        const act = await env.DB.prepare(
+          `SELECT COUNT(DISTINCT a.user_id) AS n FROM attempts a JOIN users u ON u.id = a.user_id
+           WHERE u.role = 'student' ${gf} AND date(a.created_at,'+5 hours') >= date('now','+5 hours','-6 day')`).bind(...gb).first();
+        const acc = await env.DB.prepare(
+          `SELECT SUM(a.score) AS s, SUM(a.total) AS t FROM attempts a JOIN users u ON u.id = a.user_id WHERE u.role = 'student' ${gf}`).bind(...gb).first();
+        const { results: weak } = await env.DB.prepare(
+          `SELECT t.id, t.title, ROUND(100.0 * SUM(a.score) / SUM(a.total)) AS pct, COUNT(*) AS attempts
+           FROM attempts a JOIN topics t ON t.id = a.topic_id JOIN users u ON u.id = a.user_id
+           WHERE u.role = 'student' ${gf} GROUP BY t.id HAVING COUNT(*) >= 3 ORDER BY pct LIMIT 5`).bind(...gb).all();
+        const { results: rows } = await env.DB.prepare(
+          `SELECT u.id, u.name, u.last_active, COUNT(a.id) AS attempts,
+                  CASE WHEN SUM(a.total) > 0 THEN ROUND(100.0 * SUM(a.score) / SUM(a.total)) END AS pct
+           FROM users u LEFT JOIN attempts a ON a.user_id = u.id
+           WHERE u.role = 'student' ${gf} GROUP BY u.id`).bind(...gb).all();
+        const limit = new Date(Date.now() + 5 * 3600e3 - 6 * 86400e3).toISOString().slice(0, 10);
+        const attention = [];
+        for (const r of rows) {
+          if (r.attempts >= 2 && r.pct < 50) attention.push({ id: r.id, name: r.name, reason: 'low', pct: r.pct });
+          else if (!r.last_active || r.last_active < limit) attention.push({ id: r.id, name: r.name, reason: 'inactive', last_active: r.last_active });
+        }
+        return json({
+          students: tot.n, active7: act.n, accuracy: acc.t ? Math.round((100 * acc.s) / acc.t) : null,
+          weak, attention: attention.slice(0, 8),
+        }, 200, h);
+      }
+
+      if (path === '/teacher/topics' && req.method === 'GET') {
+        const { results } = await env.DB.prepare(
+          `SELECT t.id, t.title, s.slug AS subject_slug, s.title AS subject,
+                  (SELECT COUNT(*) FROM questions q WHERE q.topic_id = t.id) AS questions
+           FROM topics t JOIN subjects s ON s.id = t.subject_id ORDER BY s.sort, t.sort, t.id`).all();
+        return json(results, 200, h);
+      }
+      if (path === '/teacher/topics' && req.method === 'POST') {
+        const { subject_slug, title } = await req.json();
+        const name = String(title || '').trim().slice(0, 120);
+        const s = await env.DB.prepare('SELECT id FROM subjects WHERE slug = ?').bind(String(subject_slug)).first();
+        if (!s || !name) return json({ error: 'bad_request' }, 400, h);
+        const dup = await env.DB.prepare('SELECT id FROM topics WHERE subject_id = ? AND title = ?').bind(s.id, name).first();
+        if (dup) return json({ id: dup.id, existed: true }, 200, h);
+        const next = await env.DB.prepare('SELECT COALESCE(MAX(sort),0) + 1 AS n FROM topics WHERE subject_id = ?').bind(s.id).first();
+        const r = await env.DB.prepare('INSERT INTO topics (subject_id, title, sort) VALUES (?, ?, ?)').bind(s.id, name, next.n).run();
+        const row = await env.DB.prepare('SELECT id FROM topics WHERE subject_id = ? AND title = ?').bind(s.id, name).first();
+        return json({ id: row.id, existed: false }, 200, h);
+      }
+
+      m = path.match(/^\/teacher\/topics\/(\d+)\/questions$/);
+      if (m && req.method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT id, text, options, correct, explanation FROM questions WHERE topic_id = ? ORDER BY id LIMIT 300').bind(m[1]).all();
+        return json(results.map((q) => ({ ...q, options: JSON.parse(q.options) })), 200, h);
+      }
+      if (path === '/teacher/questions/delete' && req.method === 'POST') {
+        const { ids } = await req.json();
+        const list = Array.isArray(ids) ? [...new Set(ids.map(Number))].filter(Number.isInteger).slice(0, 100) : [];
+        if (!list.length) return json({ error: 'bad_request' }, 400, h);
+        await env.DB.prepare(`DELETE FROM questions WHERE id IN (${list.map(() => '?').join(',')})`).bind(...list).run();
+        return json({ deleted: list.length }, 200, h);
+      }
+
+      // Savollarni ommaviy yuklash (Excel/CSV'dan klient tomonida tayyorlanadi)
+      if (path === '/questions/import' && req.method === 'POST') {
         const { topic_id, questions } = await req.json();
         if (!Array.isArray(questions) || !questions.length || questions.length > 500) return json({ error: 'bad_request' }, 400, h);
-        const bad = questions.findIndex((q) => !q.text || !Array.isArray(q.options) || q.options.length < 2 || !Number.isInteger(q.correct) || q.correct < 0 || q.correct >= q.options.length);
+        const topic = await env.DB.prepare('SELECT id FROM topics WHERE id = ?').bind(Number(topic_id)).first();
+        if (!topic) return json({ error: 'topic_not_found' }, 404, h);
+        const bad = questions.findIndex((q) => !q || !String(q.text || '').trim() || !Array.isArray(q.options) || q.options.length < 2 || q.options.length > 6
+          || q.options.some((o) => !String(o).trim()) || !Number.isInteger(q.correct) || q.correct < 0 || q.correct >= q.options.length);
         if (bad >= 0) return json({ error: 'invalid_question', index: bad }, 400, h);
-        await env.DB.batch(questions.map((q) =>
+        const { results: ex } = await env.DB.prepare('SELECT text FROM questions WHERE topic_id = ?').bind(topic.id).all();
+        const seen = new Set(ex.map((x) => x.text.trim().toLowerCase()));
+        const fresh = [];
+        for (const q of questions) {
+          const key = String(q.text).trim().toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          fresh.push(q);
+        }
+        if (fresh.length) await env.DB.batch(fresh.map((q) =>
           env.DB.prepare('INSERT INTO questions (topic_id, text, options, correct, explanation, created_by) VALUES (?, ?, ?, ?, ?, ?)')
-            .bind(topic_id, String(q.text).slice(0, 1000), JSON.stringify(q.options.map((o) => String(o).slice(0, 300))), q.correct, q.explanation ? String(q.explanation).slice(0, 2000) : null, user.id)
-        ));
-        return json({ added: questions.length }, 200, h);
+            .bind(topic.id, String(q.text).trim().slice(0, 1000), JSON.stringify(q.options.map((o) => String(o).trim().slice(0, 300))), q.correct,
+              q.explanation ? String(q.explanation).trim().slice(0, 2000) : null, user.id)));
+        return json({ added: fresh.length, skipped: questions.length - fresh.length }, 200, h);
+      }
+
+      if (path === '/admin/role' && req.method === 'POST') {
+        if (user.role !== 'admin') return json({ error: 'forbidden' }, 403, h);
+        const { tg_id, role } = await req.json();
+        if (!['student', 'teacher', 'admin'].includes(role) || !tg_id) return json({ error: 'bad_request' }, 400, h);
+        if (String(tg_id) === user.tg_id) return json({ error: 'cannot_change_self' }, 400, h);
+        const r = await env.DB.prepare('UPDATE users SET role = ? WHERE tg_id = ?').bind(role, String(tg_id)).run();
+        const u = await env.DB.prepare('SELECT id, name, role FROM users WHERE tg_id = ?').bind(String(tg_id)).first();
+        return u ? json(u, 200, h) : json({ error: 'user_not_found' }, 404, h);
       }
 
       return json({ error: 'not_found' }, 404, h);

@@ -21,10 +21,13 @@
   const fail = () => show(h('p', null, 'Xatolik yuz berdi.'), h('a', { class: 'btn', href: '#/' }, 'Bosh sahifaga'));
   let last = null; // oxirgi test natijasi
 
+  let me = null; // joriy foydalanuvchi (rol uchun)
+  const isTeacher = () => me && (me.role === 'teacher' || me.role === 'admin');
   function setNav(active) {
     $nav.hidden = !active;
     if (!active) return;
     const items = [['#/', 'Bosh sahifa', 'home'], ['#/subjects', 'Fanlar', 'subjects'], ['#/results', 'Natijalar', 'results']];
+    if (isTeacher()) items.push(['#/teacher', 'Ustoz', 'teacher']);
     $nav.replaceChildren(...items.map(([href, label, key]) => h('a', { href, 'aria-current': key === active ? 'page' : false }, label)));
   }
   function theme() { return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
@@ -58,7 +61,7 @@
   const screens = {
     async home() {
       setNav('home'); loading();
-      const [me, subjects] = await Promise.all([A.me(), A.subjects()]);
+      const [m, subjects] = await Promise.all([A.me(), A.subjects()]); me = m; setNav('home');
       const first = subjects.find((s) => s.active);
       show(
         h('div', { class: 'row' }, h('div', null, h('div', { class: 'mu' }, 'Assalomu alaykum,'), h('h1', null, me.name)),
@@ -133,6 +136,93 @@
         h('a', { class: r.kind === 'mistakes' ? 'btn ghost' : 'btn', href: r.kind === 'mistakes' ? '#/results' : '#/subjects' }, r.kind === 'mistakes' ? 'Natijalarga' : 'Fanlarga qaytish'),
         r.kind !== 'mistakes' && r.review.some((x) => !x.ok) ? h('a', { class: 'btn ghost', href: '#/results' }, 'Xatolar daftari') : null);
     },
+    async teacher() {
+      if (!isTeacher()) return route('#/');
+      setNav('teacher'); loading();
+      const o = await A.teacherOverview();
+      const stat = (v, l) => h('div', { class: 'card', style: 'flex-direction:column;align-items:flex-start;gap:2px;padding:12px' }, h('b', { style: 'font-size:20px' }, v), h('span', { class: 'mu' }, l));
+      show(h('div', { class: 'row' }, h('h1', null, 'Ustoz paneli'), themeBtn()),
+        h('div', { class: 'grid', style: 'grid-template-columns:repeat(3,1fr)' }, stat(o.students, "O'quvchi"), stat(`${o.active7}/${o.students}`, 'Haftada faol'), stat(o.accuracy == null ? '—' : o.accuracy + '%', "O'rtacha natija")),
+        h('a', { class: 'card', href: '#/import' }, h('span', { class: 'ico' }, '📥'), h('span', { class: 'grow' }, h('b', null, 'Excel dan savol yuklash'), h('div', { class: 'mu' }, '.xlsx, CSV yoki nusxalab qo\'yish'))),
+        h('a', { class: 'card', href: '#/questions' }, h('span', { class: 'ico' }, '📝'), h('span', { class: 'grow' }, h('b', null, 'Savollar'), h('div', { class: 'mu' }, "Ko'rish va o'chirish"))),
+        o.weak.length ? h('section', null, h('h2', null, 'Zaif mavzular'), o.weak.map((w) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;margin-bottom:8px' }, h('div', { class: 'row' }, h('span', null, w.title), h('b', null, w.pct + '%')), bar(w.pct)))) : null,
+        o.attention.length ? h('section', null, h('h2', null, "E'tibor kerak"), o.attention.map((s) => h('div', { class: 'card', style: 'margin-bottom:8px' }, h('span', { class: 'grow' }, h('b', null, s.name), h('div', { class: 'mu' }, s.reason === 'low' ? `Natija past: ${s.pct}%` : s.last_active ? `Oxirgi faollik: ${s.last_active}` : 'Hali kirmagan')))) ) : h('p', { class: 'mu' }, "Hozircha e'tibor talab qiladigan o'quvchi yo'q."));
+    },
+    async questions(topicId) {
+      if (!isTeacher()) return route('#/');
+      setNav('teacher'); loading();
+      if (!topicId) {
+        const topics = await A.teacherTopics();
+        const bySubject = {};
+        topics.forEach((t) => (bySubject[t.subject] = bySubject[t.subject] || []).push(t));
+        return show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/teacher', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Savollar')),
+          Object.entries(bySubject).map(([s, list]) => h('section', null, h('h2', null, s), list.map((t) =>
+            h('a', { class: 'card', style: 'margin-bottom:8px', href: `#/questions/${t.id}` }, h('span', { class: 'grow' }, h('b', null, t.title)), h('span', { class: 'mu' }, t.questions + ' ta'))))));
+      }
+      const qs = await A.teacherQuestions(topicId);
+      const sel = new Set();
+      const del = h('button', { class: 'btn', style: 'background:var(--bad)', disabled: true, onclick: async () => {
+        if (!confirm(`${sel.size} ta savol o'chirilsinmi?`)) return;
+        await A.deleteQuestions([...sel]); screens.questions(topicId);
+      } }, "Tanlanganlarni o'chirish");
+      show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/questions', 'aria-label': 'Orqaga' }, '←'), h('h1', null, `${qs.length} ta savol`)),
+        qs.length ? null : h('p', { class: 'mu' }, "Bu mavzuda savol yo'q."),
+        qs.map((q) => h('label', { class: 'card', style: 'align-items:flex-start' },
+          h('input', { type: 'checkbox', 'aria-label': 'Tanlash', style: 'width:20px;height:20px;margin-top:2px', onchange: (e) => { e.target.checked ? sel.add(q.id) : sel.delete(q.id); del.disabled = !sel.size; } }),
+          h('span', { class: 'grow' }, h('b', null, q.text), q.options.map((o, i) => h('div', { class: 'mu', style: i === q.correct ? 'color:var(--ok);font-weight:600' : '' }, `${'ABCD'[i]}) ${o}${i === q.correct ? ' ✓' : ''}`)),
+            q.explanation && h('div', { class: 'mu', style: 'margin-top:4px' }, '💡 ' + q.explanation)))),
+        qs.length ? del : null);
+    },
+    async import() {
+      if (!isTeacher()) return route('#/');
+      setNav('teacher'); loading();
+      const topics = await A.teacherTopics();
+      const subjects = [...new Map(topics.map((t) => [t.subject_slug, t.subject])).entries()];
+      const field = (label, el) => h('label', { style: 'display:flex;flex-direction:column;gap:4px;font-weight:600' }, label, el);
+      const sSel = h('select', { class: 'opt' }, subjects.map(([slug, title]) => h('option', { value: slug }, title)));
+      const tSel = h('select', { class: 'opt' });
+      const newTitle = h('input', { class: 'opt', placeholder: 'Yangi mavzu nomi', maxlength: '120', hidden: true });
+      const fillTopics = () => {
+        tSel.replaceChildren(...topics.filter((t) => t.subject_slug === sSel.value).map((t) => h('option', { value: t.id }, `${t.title} (${t.questions} ta)`)), h('option', { value: 'new' }, '➕ Yangi mavzu'));
+        newTitle.hidden = tSel.value !== 'new';
+      };
+      sSel.addEventListener('change', fillTopics); tSel.addEventListener('change', () => { newTitle.hidden = tSel.value !== 'new'; }); fillTopics();
+      const paste = h('textarea', { class: 'opt', rows: '5', placeholder: "Excel'dan qatorlarni nusxalab shu yerga qo'ying", 'aria-label': 'Nusxalangan matn', style: 'font:13px monospace' });
+      const out = h('div', { 'aria-live': 'polite' });
+      let parsed = null;
+      const preview = (grid) => {
+        parsed = QImport.parseGrid(grid);
+        const { questions, errors } = parsed;
+        out.replaceChildren(
+          h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch' },
+            h('b', null, `✅ ${questions.length} ta savol tayyor` + (errors.length ? `, ❌ ${errors.length} ta xato` : '')),
+            errors.slice(0, 8).map((e) => h('div', { class: 'mu', style: 'color:var(--bad)' }, `${e.line}-qator: ${e.msg}`)),
+            errors.length > 8 && h('div', { class: 'mu' }, `…yana ${errors.length - 8} ta`),
+            questions.slice(0, 3).map((q) => h('div', { class: 'mu' }, `• ${q.text} → ${q.options[q.correct]}`))),
+          questions.length ? h('button', { class: 'btn', onclick: async (e) => {
+            e.target.disabled = true;
+            try {
+              let id = tSel.value;
+              if (id === 'new') { const title = newTitle.value.trim(); if (!title) { newTitle.focus(); e.target.disabled = false; return; } id = (await A.createTopic(sSel.value, title)).id; }
+              const res = await A.importQuestions(Number(id), questions.map(({ line, ...q }) => q));
+              out.replaceChildren(h('div', { class: 'note' }, `Yuklandi: ${res.added} ta yangi savol` + (res.skipped ? `, ${res.skipped} tasi oldin bor edi (o'tkazib yuborildi)` : '') + '.'),
+                h('a', { class: 'btn', href: `#/questions/${id}` }, "Savollarni ko'rish"));
+            } catch (err) { e.target.disabled = false; out.prepend(h('div', { class: 'note' }, 'Yuklashda xatolik. Qayta urinib ko\'ring.')); }
+          } }, `Yuklash (${questions.length} ta)`) : null);
+      };
+      const file = h('input', { type: 'file', accept: '.xlsx,.csv,.txt', class: 'opt', 'aria-label': 'Fayl tanlash', onchange: async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        try { preview(await QImport.readFile(f)); } catch (err) { out.replaceChildren(h('div', { class: 'note' }, err.message || "Faylni o'qib bo'lmadi")); }
+      } });
+      show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/teacher', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Savol yuklash')),
+        h('div', { class: 'note' }, h('b', null, 'Ustunlar: '), "Savol | A | B | C | D | To'g'ri javob (A–D) | Tushuntirish. Birinchi qator sarlavha bo'lishi mumkin."),
+        h('button', { class: 'btn ghost', onclick: () => { const a = h('a', { href: URL.createObjectURL(new Blob([QImport.template()], { type: 'text/csv' })), download: 'tarixchi-namuna.csv' }); a.click(); URL.revokeObjectURL(a.href); } }, 'Namuna faylni yuklab olish'),
+        field('Fan', sSel), field('Mavzu', tSel), newTitle,
+        field('Excel (.xlsx) yoki CSV fayl', file),
+        field("Yoki nusxalab qo'ying", paste),
+        h('button', { class: 'btn ghost', onclick: () => preview(QImport.parseDelimited(paste.value)) }, 'Matnni tekshirish'),
+        out);
+    },
     login() {
       setNav(null);
       const w = h('div', { id: 'tg' });
@@ -151,6 +241,7 @@
     if (typeof force === 'string') { if (location.hash !== force) { location.hash = force; return; } }
     const parts = (location.hash.replace(/^#\/?/, '') || '').split('/');
     if (!A.demo && !A.store.get('token') && parts[0] !== 'login') { location.hash = '#/login'; return; }
+    if (!me && parts[0] !== 'login') { try { me = await A.me(); } catch (e) { if (e.message === 'unauthorized') return; } }
     const fn = screens[parts[0] || 'home'];
     try { await (fn ? fn(parts[1]) : fail()); } catch (e) { if (e.message !== 'unauthorized') fail(); }
   }
