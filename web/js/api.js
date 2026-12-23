@@ -1,0 +1,22 @@
+(function () {
+  const base = (window.CONFIG.API_URL || '').replace(/\/$/, '');
+  const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                  set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} },
+                  del: (k) => { try { localStorage.removeItem(k); } catch (e) {} } };
+  async function call(path, opts) {
+    const token = store.get('token');
+    const res = await fetch(base + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) } });
+    if (res.status === 401) { store.del('token'); location.hash = '#/login'; throw new Error('unauthorized'); }
+    if (!res.ok) throw new Error('http_' + res.status);
+    return res.json();
+  }
+  window.Api = base ? {
+    demo: false, store,
+    login: async (tg) => { const r = await call('/auth/telegram', { method: 'POST', body: JSON.stringify(tg) }); store.set('token', r.token); return r.user; },
+    me: () => call('/me'),
+    subjects: () => call('/subjects'),
+    topics: (slug) => call(`/subjects/${slug}/topics`),
+    questions: (id) => call(`/topics/${id}/questions`),
+    submit: (id, answers) => call(`/topics/${id}/submit`, { method: 'POST', body: JSON.stringify({ answers }) }),
+  } : { demo: true, store, ...window.MockApi };
+})();

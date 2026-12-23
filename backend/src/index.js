@@ -51,6 +51,13 @@ async function topicsFor(env, user, subjectId) {
   });
 }
 
+async function isUnlocked(env, user, topicId) {
+  const t = await env.DB.prepare('SELECT subject_id FROM topics WHERE id = ?').bind(topicId).first();
+  if (!t) return false;
+  const list = await topicsFor(env, user, t.subject_id);
+  return !!list.find((x) => x.id === Number(topicId))?.unlocked;
+}
+
 export default {
   async fetch(req, env) {
     const h = cors(env, req);
@@ -95,6 +102,7 @@ export default {
       // Savollar javobsiz qaytariladi: to'g'ri javob faqat serverda.
       m = path.match(/^\/topics\/(\d+)\/questions$/);
       if (m && req.method === 'GET') {
+        if (!(await isUnlocked(env, user, m[1]))) return json({ error: 'locked' }, 403, h);
         const { results } = await env.DB.prepare('SELECT id, text, options FROM questions WHERE topic_id = ? ORDER BY RANDOM() LIMIT 15').bind(m[1]).all();
         return json(results.map((q) => ({ id: q.id, text: q.text, options: JSON.parse(q.options) })), 200, h);
       }
@@ -102,6 +110,7 @@ export default {
       m = path.match(/^\/topics\/(\d+)\/submit$/);
       if (m && req.method === 'POST') {
         const topicId = Number(m[1]);
+        if (!(await isUnlocked(env, user, topicId))) return json({ error: 'locked' }, 403, h);
         const { answers } = await req.json(); // [{qid, choice}]
         if (!Array.isArray(answers) || !answers.length || answers.length > 50) return json({ error: 'bad_request' }, 400, h);
         const ids = [...new Set(answers.map((a) => Number(a.qid)))];
