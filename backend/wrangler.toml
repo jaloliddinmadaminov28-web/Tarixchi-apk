@@ -1,0 +1,11 @@
+name = "tarixchi2-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tarixchi2"
+database_id = "aacea163-72fd-4fd6-b605-30192591c1b6"
+
+# Maxfiy o'zgaruvchilar (kodda emas): wrangler secret put BOT_TOKEN / ADMIN_TG_ID / GEMINI_API_KEY
+# [vars] ALLOWED_ORIGIN = "https://venerable-horse-704fcc.netlify.app"
