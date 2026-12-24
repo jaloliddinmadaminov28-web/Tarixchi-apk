@@ -1,0 +1,78 @@
+// Demo ma'lumotlar: API_URL bo'sh bo'lganda ishlatiladi. Haqiqiy API bilan bir xil interfeys.
+(function () {
+  const subjects = [
+    ['uz-tarix', "O'zbekiston tarixi", '🏛️', 1], ['jahon-tarix', 'Jahon tarixi', '🌍', 1],
+    ['sivilizatsiya', 'Sivilizatsiyalar tarixi', '🔺', 1], ['ona-tili', 'Ona tili va adabiyot', '📖', 1],
+    ['matematika', 'Matematika', '📐', 1], ['fizika', 'Fizika', '⚛️', 1], ['biologiya', 'Biologiya', '🌱', 1],
+    ['ingliz-tili', 'Ingliz tili', '💬', 1], ['geografiya', 'Geografiya', '📍', 1], ['kimyo', 'Kimyo', '⚗️', 0],
+  ].map(([slug, title, icon, active]) => ({ slug, title, icon, active }));
+  const topics = { 'uz-tarix': [[1, 'Qadimgi davlatlar'], [2, "Ilk o'rta asrlar"], [3, 'Amir Temur davri'], [4, 'Temuriylar davri']] };
+  const Q = {
+    1: [["Buyuk Ipak yo'li qaysi shahar orqali o'tgan?", ['Samarqand', 'London', 'Rim yo‘li', 'Moskva'], 0, "Samarqand Buyuk Ipak yo'lining eng muhim markazlaridan biri bo'lgan."],
+        ["Xorazmiy qaysi fanning asoschilaridan biri hisoblanadi?", ['Algebra', 'Kimyo', 'Biologiya', 'Geografiya'], 0, "Al-Xorazmiy algebra fanining asoschisi sifatida tan olingan."]],
+    2: [["Boburnoma muallifi kim?", ['Zahiriddin Muhammad Bobur', 'Alisher Navoiy', 'Ulug‘bek', 'Amir Temur'], 0, "Boburnoma Bobur qalamiga mansub xotira asari."]],
+    3: [["Amir Temur qaysi yilda tug'ilgan?", ['1336-yil', '1370-yil', '1405-yil', '1219-yil'], 0, "Amir Temur 1336-yil 9-aprelda Kesh (Shahrisabz) yaqinida tug'ilgan. 1370 — taxtga chiqqan yil."],
+        ["Ulug'bek rasadxonasi qaysi shaharda qurilgan?", ['Samarqand', 'Buxoro', 'Xiva', 'Toshkent'], 0, "Ulug'bek rasadxonasi Samarqandda 1420-yillarda qurilgan."]],
+  };
+  const best = {}; const keyed = new Set(); const earnedTx = () => tx.filter((x) => x.amount > 0 && (x.reason === 'test' || x.reason === 'xatolar')).reduce((s, x) => s + x.amount, 0); const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
+  window.MockApi = {
+    me: () => delay({ id: 0, name: 'Sardor', role: 'teacher', dinor, streak: 3 }),
+    subjects: () => delay(subjects),
+    topics: (slug) => {
+      let prevOk = true;
+      return delay((topics[slug] || []).map(([id, title]) => {
+        const t = { id, title, best: best[id] ?? null, unlocked: prevOk || keyed.has(id), keyed: keyed.has(id), hasQuestions: !!Q[id] };
+        prevOk = (best[id] ?? 0) >= 70; return t;
+      }));
+    },
+    questions: (id) => delay((Q[Number(id)] || []).map((q, i) => ({ id: id * 100 + i, text: q[0], options: q[1] }))),
+    teacherOverview: () => delay({ students: 28, active7: 24, accuracy: 74, weak: [{ id: 3, title: 'Amir Temur davri', pct: 41, attempts: 12 }, { id: 2, title: "Ilk o'rta asrlar", pct: 58, attempts: 9 }],
+      attention: [{ id: 5, name: 'Bobur Karimov', reason: 'low', pct: 38 }, { id: 6, name: 'Nilufar Rahimova', reason: 'inactive', last_active: null }] }),
+    teacherTopics: () => delay(Object.entries(topics).flatMap(([slug, list]) => list.map(([id, title]) => ({ id, title, subject_slug: slug, subject: subjects.find((s) => s.slug === slug).title, questions: (Q[id] || []).length })))
+      .concat(subjects.filter((s) => s.active && !topics[s.slug]).map((s, i) => ({ id: 1000 + i, title: 'Birinchi mavzu', subject_slug: s.slug, subject: s.title, questions: 0 })))),
+    createTopic: (slug, title) => { const list = (topics[slug] = topics[slug] || []); const id = 2000 + list.length; list.push([id, title]); return delay({ id, existed: false }); },
+    teacherQuestions: (id) => delay((Q[id] || []).map((q, i) => ({ id: id * 100 + i, text: q[0], options: q[1], correct: q[2], explanation: q[3] }))),
+    deleteQuestions: (ids) => { ids.forEach((qid) => { const tid = Math.floor(qid / 100); if (Q[tid]) Q[tid][qid - tid * 100] = null; }); Object.keys(Q).forEach((k) => { Q[k] = Q[k].filter(Boolean); }); return delay({ deleted: ids.length }); },
+    importQuestions: (id, qs) => { const cur = (Q[id] = Q[id] || []); const seen = new Set(cur.map((q) => q[0].toLowerCase())); let added = 0;
+      qs.forEach((q) => { if (!seen.has(q.text.toLowerCase())) { seen.add(q.text.toLowerCase()); cur.push([q.text, q.options, q.correct, q.explanation || null]); added++; } });
+      return delay({ added, skipped: qs.length - added }); },
+    wallet: () => delay({ dinor, code: 'K7M2QX', tx: tx.slice(0, 20), keyPrice: 75, fee: 1 }),
+    send: (to, amount) => {
+      to = String(to).toUpperCase();
+      if (to === 'K7M2QX') return Promise.reject(new Error('cannot_send_to_self'));
+      if (to !== 'ALI123') return Promise.reject(new Error('recipient_not_found'));
+      if (!Number.isInteger(amount) || amount < 1 || amount > 1000) return Promise.reject(new Error('bad_amount'));
+      if (dinor < amount + 1) return Promise.reject(new Error('insufficient_funds'));
+      dinor -= amount + 1; tx.unshift({ amount: -1, reason: 'fee', created_at: new Date().toISOString() }, { amount: -amount, reason: 'send:Ali K.', created_at: new Date().toISOString() });
+      return delay({ sent: amount, fee: 1, to: 'Ali K.', dinor });
+    },
+    passKey: (id) => {
+      id = Number(id);
+      if (keyed.has(id)) return Promise.reject(new Error('already_unlocked'));
+      if (dinor < 75) return Promise.reject(new Error('insufficient_funds'));
+      dinor -= 75; keyed.add(id); tx.unshift({ amount: -75, reason: 'passkey', created_at: new Date().toISOString() });
+      return delay({ unlocked: true, price: 75, dinor });
+    },
+    leaderboard: (period) => { const me = earnedTx(); const rows = [['Dilnoza R.', 310], ['Jasur T.', 240], ['Madina A.', 180], ['Sardor', me], ['Ali K.', 40]].sort((a, b) => b[1] - a[1]);
+      return delay({ period, top: rows.map(([name, pts], i) => ({ place: i + 1, name, pts, me: name === 'Sardor' })), me: { pts: me, place: rows.findIndex((r) => r[0] === 'Sardor') + 1 } }); },
+    stats: () => delay({ dinor, streak: 3, tests, accuracy: tot ? Math.round(100 * sc / tot) : null, mistakes: { total: mist.size, due: mist.size },
+      recent: hist.slice(0, 5), tx: tx.slice(0, 5),
+      weak: Object.entries(best).filter(([, v]) => v < 70).map(([id, v]) => ({ id: +id, title: (topics['uz-tarix'].find((x) => x[0] === +id) || [0, 'Mavzu'])[1], best: v })).slice(0, 3) }),
+    mistakes: () => delay([...mist].map((qid) => { const tid = Math.floor(qid / 100), q = Q[tid][qid - tid * 100]; return { id: qid, text: q[0], options: q[1] }; })),
+    mistakesSubmit: (answers) => {
+      const review = answers.map((a) => { const tid = Math.floor(a.qid / 100), q = Q[tid][a.qid - tid * 100]; const ok = a.choice === q[2]; if (ok) mist.delete(a.qid); return { qid: a.qid, ok, correct: q[2], explanation: q[3] }; });
+      const score = review.filter((r) => r.ok).length; dinor += score * 2;
+      return delay({ score, total: review.length, pct: Math.round(100 * score / review.length), reward: score * 2, review, remaining: mist.size });
+    },
+    submit: (id, answers) => {
+      id = Number(id);
+      const review = answers.map((a) => { const q = Q[id][a.qid - id * 100]; return { qid: a.qid, ok: a.choice === q[2], correct: q[2], explanation: q[3] }; });
+      const score = review.filter((r) => r.ok).length, total = review.length, pct = Math.round(100 * score / total);
+      best[id] = Math.max(best[id] ?? 0, pct); dinor += score * 5; tests++; sc += score; tot += total;
+      review.filter((r) => !r.ok).forEach((r) => mist.add(r.qid));
+      hist.unshift({ title: (topics['uz-tarix'].find((x) => x[0] === id) || [0, 'Mavzu'])[1], score, total, created_at: new Date().toISOString() });
+      if (score) tx.unshift({ amount: score * 5, reason: 'test', created_at: new Date().toISOString() });
+      return delay({ score, total, pct, reward: score * 5, review });
+    },
+  };
+})();
