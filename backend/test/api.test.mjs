@@ -230,3 +230,68 @@ test('admin rol beradi; ustoz bera olmaydi; o\'zini o\'zgartira olmaydi', async 
   assert.equal((await call('POST', '/admin/role', 'tokA', { tg_id: '777', role: 'teacher' })).status, 404);
   assert.equal((await call('GET', '/teacher/overview', 'tok1')).status, 200); // endi ustoz
 });
+
+test('Pass Key: 75 dinor evaziga qulfni ochadi, bir marta to\'lanadi, mablag\' yetmasa rad', async () => {
+  const { call, r } = setup();
+  assert.equal((await call('GET', '/topics/2/questions', 'tok1')).status, 403);
+  let res = await call('POST', '/topics/2/passkey', 'tok1');
+  assert.equal(res.status, 400); assert.equal(res.body.error, 'insufficient_funds');
+  assert.equal(r.prepare('SELECT COUNT(*) c FROM topic_unlocks').get().c, 0);
+  assert.equal(r.prepare('SELECT dinor FROM users WHERE id=1').get().dinor, 0);
+  r.exec('UPDATE users SET dinor = 100 WHERE id = 1');
+  res = await call('POST', '/topics/2/passkey', 'tok1');
+  assert.equal(res.status, 200); assert.equal(res.body.dinor, 25);
+  assert.equal((await call('GET', '/topics/2/questions', 'tok1')).status, 200);
+  assert.equal((await call('POST', '/topics/2/passkey', 'tok1')).status, 409); // qayta to'lamaydi
+  assert.equal(r.prepare('SELECT dinor FROM users WHERE id=1').get().dinor, 25);
+  assert.equal(r.prepare(`SELECT COUNT(*) c FROM wallet_tx WHERE reason='passkey'`).get().c, 1);
+  const list = (await call('GET', '/subjects/uz/topics', 'tok1')).body;
+  assert.deepEqual(list.map((t) => [t.unlocked, t.keyed]), [[true, false], [true, true]]);
+  assert.equal((await call('POST', '/topics/1/passkey', 'tok1')).status, 409); // 1-mavzu doim ochiq
+  assert.equal((await call('POST', '/topics/99/passkey', 'tok1')).status, 404);
+});
+
+test('o\'tkazma: komissiya, kod bo\'yicha qidirish, yetarli mablag\' va o\'ziga yuborish tekshiruvi', async () => {
+  const { call, r } = setup();
+  r.exec('UPDATE users SET dinor = 50 WHERE id = 1');
+  const w1 = (await call('GET', '/wallet', 'tok1')).body, w2 = (await call('GET', '/wallet', 'tok2')).body;
+  assert.match(w1.code, /^[A-Z2-9]{6}$/);
+  assert.equal(w1.code, (await call('GET', '/wallet', 'tok1')).body.code); // kod o'zgarmaydi
+  assert.notEqual(w1.code, w2.code);
+  assert.equal((await call('POST', '/wallet/send', 'tok1', { to: w1.code, amount: 5 })).status, 400);
+  assert.equal((await call('POST', '/wallet/send', 'tok1', { to: 'NOPE22', amount: 5 })).status, 404);
+  for (const amount of [0, -3, 1.5, '5', 1001]) assert.equal((await call('POST', '/wallet/send', 'tok1', { to: w2.code, amount })).status, 400);
+  const ok = await call('POST', '/wallet/send', 'tok1', { to: w2.code.toLowerCase(), amount: 20 });
+  assert.equal(ok.status, 200); assert.equal(ok.body.dinor, 29);
+  const bal = (id) => r.prepare('SELECT dinor FROM users WHERE id=?').get(id).dinor;
+  assert.equal(bal(1), 29); assert.equal(bal(2), 20);
+  const over = await call('POST', '/wallet/send', 'tok1', { to: w2.code, amount: 29 }); // 29 + komissiya 1 > 29
+  assert.equal(over.status, 400); assert.equal(over.body.error, 'insufficient_funds');
+  assert.equal(bal(1), 29); assert.equal(bal(2), 20);
+  assert.equal((await call('POST', '/wallet/send', 'tok1', { to: w2.code, amount: 28 })).status, 200);
+  assert.equal(bal(1), 0); assert.equal(bal(2), 48);
+  assert.equal(r.prepare('SELECT SUM(dinor) s FROM users').get().s, 48 + 0 - 0); // 2 dinor komissiya yo'qoldi (50 -> 48)
+  const hist = (await call('GET', '/wallet', 'tok2')).body.tx.map((x) => x.amount);
+  assert.deepEqual(hist, [28, 20]);
+});
+
+test('reyting: topilgan dinor bo\'yicha, ustozlar chiqmaydi, ism qisqartiriladi, o\'rin teng ball uchun bir xil', async () => {
+  const { call, r } = setup();
+  r.exec(`INSERT INTO users (id,tg_id,name,role) VALUES (3,'3','Vali Karimov','student'),(4,'4','Gul','student');
+          INSERT INTO sessions VALUES ('${sha('tok3')}',3,datetime('now','+1 day')),('${sha('tok4')}',4,datetime('now','+1 day'));
+          INSERT INTO wallet_tx (user_id,amount,reason) VALUES (1,50,'test'),(1,-30,'passkey'),(3,50,'test'),(3,10,'xatolar'),(4,20,'test'),(2,999,'test'),(4,500,'recv:Ali A.');`);
+  const lb = (await call('GET', '/leaderboard?period=all', 'tok4')).body;
+  assert.deepEqual(lb.top.map((x) => [x.place, x.name, x.pts]), [[1, 'Vali K.', 60], [2, 'Ali', 50], [3, 'Gul', 20]]);
+  assert.deepEqual(lb.me, { pts: 20, place: 3 });
+  assert.equal(lb.top.find((x) => x.me).name, 'Gul');
+  r.exec(`INSERT INTO wallet_tx (user_id,amount,reason) VALUES (4,40,'test')`);
+  const tie = (await call('GET', '/leaderboard?period=all', 'tok4')).body;
+  assert.deepEqual(tie.top.map((x) => x.place), [1, 1, 3]); // Vali 60, Gul 60, Ali 50
+  r.exec(`UPDATE wallet_tx SET created_at = datetime('now','-30 days') WHERE user_id = 3`);
+  const week = (await call('GET', '/leaderboard', 'tok1')).body;
+  assert.equal(week.period, 'week');
+  assert.ok(!week.top.some((x) => x.name === 'Vali K.'));
+  assert.deepEqual(week.me, { pts: 50, place: 2 });
+  const none = (await call('GET', '/leaderboard', 'tok2')).body; // ustoz reytingda yo'q
+  assert.equal(none.me.place, null);
+});

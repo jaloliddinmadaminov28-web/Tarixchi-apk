@@ -7,7 +7,7 @@
     const token = store.get('token');
     const res = await fetch(base + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) } });
     if (res.status === 401) { store.del('token'); location.hash = '#/login'; throw new Error('unauthorized'); }
-    if (!res.ok) throw new Error('http_' + res.status);
+    if (!res.ok) { let code = 'http_' + res.status; try { code = (await res.json()).error || code; } catch (e) {} throw new Error(code); }
     return res.json();
   }
   window.Api = base ? {
@@ -23,6 +23,10 @@
     teacherQuestions: (id) => call(`/teacher/topics/${id}/questions`),
     deleteQuestions: (ids) => call('/teacher/questions/delete', { method: 'POST', body: JSON.stringify({ ids }) }),
     importQuestions: (topic_id, questions) => call('/questions/import', { method: 'POST', body: JSON.stringify({ topic_id, questions }) }),
+    wallet: () => call('/wallet'),
+    send: (to, amount) => call('/wallet/send', { method: 'POST', body: JSON.stringify({ to, amount }) }),
+    passKey: (id) => call(`/topics/${id}/passkey`, { method: 'POST' }),
+    leaderboard: (period) => call('/leaderboard?period=' + period),
     stats: () => call('/me/stats'),
     mistakes: () => call('/mistakes'),
     mistakesSubmit: (answers) => call('/mistakes/submit', { method: 'POST', body: JSON.stringify({ answers }) }),

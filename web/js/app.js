@@ -19,6 +19,12 @@
   const show = (...nodes) => { $app.replaceChildren(h('main', { class: 'screen' }, ...nodes)); window.scrollTo(0, 0); };
   const loading = () => show(h('p', { class: 'mu' }, 'Yuklanmoqda…'));
   const fail = () => show(h('p', null, 'Xatolik yuz berdi.'), h('a', { class: 'btn', href: '#/' }, 'Bosh sahifaga'));
+  const ERR = { insufficient_funds: "Dinor yetarli emas", recipient_not_found: 'Bunday kodli foydalanuvchi topilmadi', cannot_send_to_self: "O'zingizga yubora olmaysiz",
+    bad_amount: "Miqdor 1 dan 1000 gacha butun son bo'lishi kerak", already_unlocked: 'Bu mavzu allaqachon ochiq', locked: 'Mavzu qulflangan' };
+  const errText = (e) => ERR[e.message] || 'Xatolik yuz berdi. Qayta urinib ko\'ring.';
+  const reasonText = (r) => r === 'test' ? 'Test uchun' : r === 'xatolar' ? 'Xatolar ustida ishlash' : r === 'passkey' ? 'Pass Key' : r === 'fee' ? 'Komissiya'
+    : r.startsWith('send:') ? 'Yuborildi: ' + r.slice(5) : r.startsWith('recv:') ? 'Qabul qilindi: ' + r.slice(5) : r;
+  const KEY_PRICE = 75;
   let last = null; // oxirgi test natijasi
 
   let me = null; // joriy foydalanuvchi (rol uchun)
@@ -65,7 +71,7 @@
       const first = subjects.find((s) => s.active);
       show(
         h('div', { class: 'row' }, h('div', null, h('div', { class: 'mu' }, 'Assalomu alaykum,'), h('h1', null, me.name)),
-          h('div', { class: 'row', style: 'gap:8px' }, themeBtn(), h('span', { class: 'pill', 'aria-label': 'Dinor balansi' }, '🪙 ' + me.dinor))),
+          h('div', { class: 'row', style: 'gap:8px' }, themeBtn(), h('a', { class: 'pill', href: '#/wallet', 'aria-label': 'Hamyon, balans ' + me.dinor }, '🪙 ' + me.dinor))),
         A.demo && h('div', { class: 'note' }, 'Demo rejim: ma\'lumotlar namunaviy.'),
         h('section', { class: 'hero' }, h('span', { class: 'mu', style: 'color:#fff;opacity:.8' }, 'BUGUNGI REJA'),
           h('p', { style: 'margin:0;font-size:18px;font-weight:600' }, first ? `${first.title}: yangi mavzuni boshlang` : 'Fan tanlang'),
@@ -91,9 +97,16 @@
         topics.map((t, i) => {
           const can = t.unlocked && t.hasQuestions !== false;
           const body = [h('span', { class: 'ico' }, t.unlocked ? (t.best >= 70 ? '✅' : '📘') : '🔒'),
-            h('span', { class: 'grow' }, h('b', null, `${i + 1}-mavzu. ${t.title}`), h('div', { class: 'mu' }, !t.unlocked ? 'Oldingi mavzudan 70% kerak' : t.hasQuestions === false ? 'Savollar tez orada' : t.best == null ? 'Boshlanmagan' : `Eng yaxshi natija: ${t.best}%`)),
+            h('span', { class: 'grow' }, h('b', null, `${i + 1}-mavzu. ${t.title}`), h('div', { class: 'mu' }, !t.unlocked ? 'Oldingi mavzudan 70% kerak' : t.hasQuestions === false ? 'Savollar tez orada' : t.best == null ? (t.keyed ? 'Pass Key bilan ochilgan' : 'Boshlanmagan') : `Eng yaxshi natija: ${t.best}%`)),
             t.best != null && h('b', null, t.best + '%')];
-          return can ? h('a', { class: 'card', href: `#/test/${t.id}` }, body) : h('div', { class: 'card locked', 'aria-disabled': 'true' }, body);
+          if (can) return h('a', { class: 'card', href: `#/test/${t.id}` }, body);
+          if (t.unlocked) return h('div', { class: 'card locked', 'aria-disabled': 'true' }, body);
+          return h('div', { class: 'card', style: 'flex-wrap:wrap' }, body,
+            h('button', { class: 'btn gold', style: 'width:100%;min-height:42px', onclick: async (e) => {
+              if (!confirm(`Pass Key: "${t.title}" mavzusini ${KEY_PRICE} dinorga ochasizmi?`)) return;
+              e.target.disabled = true;
+              try { await A.passKey(t.id); me = await A.me(); screens.subject(slug); } catch (err) { e.target.disabled = false; alert(errText(err)); }
+            } }, `🔑 Pass Key bilan ochish · ${KEY_PRICE} dinor`));
         }));
     },
     async test(id) {
@@ -116,7 +129,8 @@
       const stat = (v, l) => h('div', { class: 'card', style: 'flex-direction:column;align-items:flex-start;gap:2px;padding:12px' }, h('b', { style: 'font-size:20px' }, v), h('span', { class: 'mu' }, l));
       show(h('h1', null, 'Natijalar'),
         h('div', { class: 'grid', style: 'grid-template-columns:repeat(3,1fr)' }, stat(s.tests, 'Yechilgan test'), stat(s.accuracy == null ? '—' : s.accuracy + '%', "To'g'ri javob"), stat(s.streak + ' kun', 'Seriya')),
-        h('div', { class: 'card' }, h('span', { class: 'ico' }, '🪙'), h('span', { class: 'grow' }, h('b', null, s.dinor + ' dinor'), h('div', { class: 'mu' }, s.tx.length ? `Oxirgi: +${s.tx[0].amount}` : 'Test yechib dinor to\'plang'))),
+        h('a', { class: 'card', href: '#/wallet' }, h('span', { class: 'ico' }, '🪙'), h('span', { class: 'grow' }, h('b', null, s.dinor + ' dinor'), h('div', { class: 'mu' }, 'Hamyon, o\'tkazma, Pass Key'))),
+        h('a', { class: 'card', href: '#/rating' }, h('span', { class: 'ico' }, '🏆'), h('span', { class: 'grow' }, h('b', null, 'Reyting'), h('div', { class: 'mu' }, 'Eng ko\'p dinor topganlar'))),
         h('a', { class: 'card', href: '#/mistakes', style: s.mistakes.due ? 'border-color:var(--gold)' : '' }, h('span', { class: 'ico' }, '📓'),
           h('span', { class: 'grow' }, h('b', null, 'Xatolar ustida ishlash'), h('div', { class: 'mu' }, s.mistakes.due ? `${s.mistakes.due} ta savol takrorlashni kutyapti` : s.mistakes.total ? 'Hozircha takrorlash vaqti kelmagan' : 'Xato yo\'q')),
           s.mistakes.due ? h('span', { class: 'btn', style: 'min-height:36px;padding:0 14px' }, 'Boshlash') : null),
@@ -222,6 +236,40 @@
         field("Yoki nusxalab qo'ying", paste),
         h('button', { class: 'btn ghost', onclick: () => preview(QImport.parseDelimited(paste.value)) }, 'Matnni tekshirish'),
         out);
+    },
+    async wallet() {
+      setNav('results'); loading();
+      const w = await A.wallet();
+      const to = h('input', { class: 'opt', placeholder: 'Qabul qiluvchi kodi', maxlength: '8', autocapitalize: 'characters', 'aria-label': 'Qabul qiluvchi kodi', style: 'text-transform:uppercase' });
+      const amt = h('input', { class: 'opt', type: 'number', inputmode: 'numeric', min: '1', max: '1000', placeholder: 'Miqdor (dinor)', 'aria-label': 'Miqdor' });
+      const msg = h('div', { 'aria-live': 'polite' });
+      const btn = h('button', { class: 'btn', onclick: async () => {
+        const n = Number(amt.value);
+        if (!to.value.trim() || !Number.isInteger(n)) { msg.replaceChildren(h('div', { class: 'note' }, 'Kod va butun son kiriting.')); return; }
+        if (!confirm(`${n} dinor yuborilsinmi? Komissiya: ${w.fee} dinor.`)) return;
+        btn.disabled = true;
+        try { const r = await A.send(to.value.trim(), n); me = await A.me(); await screens.wallet(); document.getElementById('app').prepend(h('div', { class: 'note', style: 'margin:12px 20px 0' }, `✅ ${r.to} ga ${r.sent} dinor yuborildi.`)); }
+        catch (err) { btn.disabled = false; msg.replaceChildren(h('div', { class: 'note' }, errText(err))); }
+      } }, 'Yuborish');
+      show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/results', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Hamyon')),
+        h('section', { class: 'hero' }, h('span', { style: 'opacity:.8' }, 'BALANS'), h('div', { style: 'font-size:36px;font-weight:700' }, '🪙 ' + w.dinor),
+          h('div', { class: 'row' }, h('span', null, 'Mening kodim: ', h('b', { style: 'letter-spacing:2px' }, w.code)),
+            h('button', { class: 'pill', style: 'color:#101828', onclick: async (e) => { try { await navigator.clipboard.writeText(w.code); e.target.textContent = 'Nusxalandi ✓'; } catch (err) { e.target.textContent = w.code; } } }, 'Nusxalash'))),
+        h('div', { class: 'note' }, `🔑 Pass Key: ${w.keyPrice} dinor. Qulflangan mavzuni 70% natijasiz ochadi.`),
+        h('section', { style: 'display:flex;flex-direction:column;gap:10px' }, h('h2', { style: 'margin:0' }, 'Dinor yuborish'), to, amt, h('div', { class: 'mu' }, `Komissiya: ${w.fee} dinor.`), btn, msg),
+        h('h2', null, 'Tarix'), w.tx.length ? w.tx.map((x) => h('div', { class: 'card', style: 'margin-bottom:8px' }, h('span', { class: 'grow' }, h('b', null, reasonText(x.reason)), h('div', { class: 'mu' }, String(x.created_at).slice(0, 10))),
+          h('b', { style: `color:${x.amount > 0 ? 'var(--ok)' : 'var(--bad)'}` }, (x.amount > 0 ? '+' : '') + x.amount))) : h('p', { class: 'mu' }, 'Hali amal yo\'q.'));
+    },
+    async rating(period) {
+      setNav('results'); loading();
+      const p = period === 'all' ? 'all' : 'week';
+      const r = await A.leaderboard(p);
+      const medal = (n) => (n === 1 ? '🥇' : n === 2 ? '🥈' : n === 3 ? '🥉' : n);
+      show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/results', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Reyting')),
+        h('div', { class: 'row', style: 'justify-content:flex-start' }, [['week', 'Bu hafta'], ['all', 'Hamma vaqt']].map(([k, l]) => h('a', { class: k === p ? 'btn' : 'btn ghost', style: 'min-height:38px', href: '#/rating/' + k, 'aria-current': k === p ? 'page' : false }, l))),
+        h('div', { class: 'card' }, h('span', { class: 'ico' }, '🏆'), h('span', { class: 'grow' }, h('b', null, r.me.place ? `Sizning o'rningiz: ${r.me.place}` : 'Reytingda hali yo\'qsiz'), h('div', { class: 'mu' }, `${r.me.pts} dinor topilgan`))),
+        r.top.length ? r.top.map((x) => h('div', { class: 'card', style: x.me ? 'border:2px solid var(--gold)' : '' }, h('b', { style: 'width:32px;text-align:center' }, medal(x.place)), h('span', { class: 'grow' }, x.name + (x.me ? ' (siz)' : '')), h('b', null, x.pts))) : h('p', { class: 'mu' }, 'Hali hech kim dinor topmagan. Birinchi bo\'ling!'),
+        h('p', { class: 'mu' }, "Reyting topilgan dinor bo'yicha tuziladi. Sarflash o'rningizni tushirmaydi."));
     },
     login() {
       setNav(null);

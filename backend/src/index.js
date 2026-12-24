@@ -51,20 +51,40 @@ function dedupe(answers) {
 const streakStmt = (env, uid) => env.DB.prepare(
   `UPDATE users SET streak = CASE WHEN last_active = date('now','+5 hours') THEN streak WHEN last_active = date('now','+5 hours','-1 day') THEN streak + 1 ELSE 1 END,
    last_active = date('now','+5 hours') WHERE id = ?`).bind(uid);
+const KEY_PRICE = 75, FEE = 1, MAX_SEND = 1000;
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 0/O, 1/I chalkashmasligi uchun olib tashlangan
+function randomCode(n = 6) {
+  const b = crypto.getRandomValues(new Uint8Array(n));
+  return [...b].map((x) => CODE_CHARS[x % CODE_CHARS.length]).join('');
+}
+async function ensureCode(env, user) {
+  if (user.code) return user.code;
+  for (let i = 0; i < 8; i++) {
+    const c = randomCode();
+    try {
+      await env.DB.prepare('UPDATE users SET code = ? WHERE id = ? AND code IS NULL').bind(c, user.id).run();
+      const row = await env.DB.prepare('SELECT code FROM users WHERE id = ?').bind(user.id).first();
+      if (row.code) return row.code;
+    } catch (e) { /* kod band: qayta urinish */ }
+  }
+  throw new Error('code_failed');
+}
+const shortName = (n) => { const p = String(n).trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[1][0]}.` : p[0]; };
 const rank = { student: 1, teacher: 2, admin: 3 };
 
 // Mavzu ochiq: birinchi mavzu doim ochiq; keyingisi oldingisidan >= unlock_pct natija bo'lsa.
 async function topicsFor(env, user, subjectId) {
   const { results: topics } = await env.DB.prepare(
     `SELECT t.id, t.title, t.sort, t.unlock_pct,
-            (SELECT MAX(100.0 * a.score / a.total) FROM attempts a WHERE a.user_id = ? AND a.topic_id = t.id) AS best
+            (SELECT MAX(100.0 * a.score / a.total) FROM attempts a WHERE a.user_id = ? AND a.topic_id = t.id) AS best,
+            EXISTS (SELECT 1 FROM topic_unlocks k WHERE k.user_id = ? AND k.topic_id = t.id AND k.charged = 1) AS keyed
      FROM topics t WHERE t.subject_id = ? ORDER BY t.sort, t.id`
-  ).bind(user.id, subjectId).all();
+  ).bind(user.id, user.id, subjectId).all();
   let prevOk = true;
   return topics.map((t) => {
-    const unlocked = prevOk;
+    const unlocked = prevOk || !!t.keyed;
     prevOk = (t.best ?? 0) >= t.unlock_pct;
-    return { id: t.id, title: t.title, best: t.best === null ? null : Math.round(t.best), unlocked };
+    return { id: t.id, title: t.title, best: t.best === null ? null : Math.round(t.best), unlocked, keyed: !!t.keyed };
   });
 }
 
@@ -234,6 +254,71 @@ export default {
           accuracy: agg.t ? Math.round((100 * agg.s) / agg.t) : null,
           mistakes: { total: mist.total, due: mist.due }, recent, weak, tx,
         }, 200, h);
+      }
+
+      // ---------- Iqtisod: hamyon, Pass Key, reyting ----------
+      if (path === '/wallet' && req.method === 'GET') {
+        const code = await ensureCode(env, user);
+        const fresh = await env.DB.prepare('SELECT dinor FROM users WHERE id = ?').bind(user.id).first();
+        const { results: tx } = await env.DB.prepare('SELECT amount, reason, created_at FROM wallet_tx WHERE user_id = ? ORDER BY id DESC LIMIT 20').bind(user.id).all();
+        return json({ dinor: fresh.dinor, code, tx, keyPrice: KEY_PRICE, fee: FEE }, 200, h);
+      }
+
+      if (path === '/wallet/send' && req.method === 'POST') {
+        const body = await req.json();
+        const amount = body.amount;
+        const to = String(body.to || '').trim().toUpperCase();
+        if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 1 || amount > MAX_SEND) return json({ error: 'bad_amount' }, 400, h);
+        const rcpt = await env.DB.prepare('SELECT id, name FROM users WHERE code = ?').bind(to).first();
+        if (!rcpt) return json({ error: 'recipient_not_found' }, 404, h);
+        if (rcpt.id === user.id) return json({ error: 'cannot_send_to_self' }, 400, h);
+        const ref = randomCode(16), total = amount + FEE;
+        // Bitta tranzaksiya: mablag' yetarli bo'lmasa hech narsa o'zgarmaydi; ikki marta bosilsa ham ikki marta yechilmaydi
+        await env.DB.batch([
+          env.DB.prepare(`INSERT INTO transfers (ref, from_id, to_id, amount, fee) SELECT ?, ?, ?, ?, ? WHERE (SELECT dinor FROM users WHERE id = ?) >= ?`).bind(ref, user.id, rcpt.id, amount, FEE, user.id, total),
+          env.DB.prepare(`UPDATE users SET dinor = dinor - ? WHERE id = ? AND EXISTS (SELECT 1 FROM transfers WHERE ref = ? AND status = 0)`).bind(total, user.id, ref),
+          env.DB.prepare(`UPDATE users SET dinor = dinor + ? WHERE id = ? AND EXISTS (SELECT 1 FROM transfers WHERE ref = ? AND status = 0)`).bind(amount, rcpt.id, ref),
+          env.DB.prepare(`INSERT INTO wallet_tx (user_id, amount, reason) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM transfers WHERE ref = ? AND status = 0)`).bind(user.id, -amount, 'send:' + shortName(rcpt.name), ref),
+          env.DB.prepare(`INSERT INTO wallet_tx (user_id, amount, reason) SELECT ?, ?, 'fee' WHERE EXISTS (SELECT 1 FROM transfers WHERE ref = ? AND status = 0)`).bind(user.id, -FEE, ref),
+          env.DB.prepare(`INSERT INTO wallet_tx (user_id, amount, reason) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM transfers WHERE ref = ? AND status = 0)`).bind(rcpt.id, amount, 'recv:' + shortName(user.name), ref),
+          env.DB.prepare(`UPDATE transfers SET status = 1 WHERE ref = ? AND status = 0`).bind(ref),
+        ]);
+        const done = await env.DB.prepare('SELECT status FROM transfers WHERE ref = ?').bind(ref).first();
+        if (!done) return json({ error: 'insufficient_funds' }, 400, h);
+        const fresh = await env.DB.prepare('SELECT dinor FROM users WHERE id = ?').bind(user.id).first();
+        return json({ sent: amount, fee: FEE, to: shortName(rcpt.name), dinor: fresh.dinor }, 200, h);
+      }
+
+      // Pass Key: qulflangan mavzuni 70% natijasiz ochadi (bir mavzu uchun bir marta to'lanadi)
+      m = path.match(/^\/topics\/(\d+)\/passkey$/);
+      if (m && req.method === 'POST') {
+        const topicId = Number(m[1]);
+        if (!(await env.DB.prepare('SELECT id FROM topics WHERE id = ?').bind(topicId).first())) return json({ error: 'not_found' }, 404, h);
+        if (await isUnlocked(env, user, topicId)) return json({ error: 'already_unlocked' }, 409, h);
+        await env.DB.batch([
+          env.DB.prepare(`INSERT OR IGNORE INTO topic_unlocks (user_id, topic_id, price, charged) SELECT ?, ?, ?, 0 WHERE (SELECT dinor FROM users WHERE id = ?) >= ?`).bind(user.id, topicId, KEY_PRICE, user.id, KEY_PRICE),
+          env.DB.prepare(`UPDATE users SET dinor = dinor - ? WHERE id = ? AND EXISTS (SELECT 1 FROM topic_unlocks WHERE user_id = ? AND topic_id = ? AND charged = 0)`).bind(KEY_PRICE, user.id, user.id, topicId),
+          env.DB.prepare(`INSERT INTO wallet_tx (user_id, amount, reason) SELECT ?, ?, 'passkey' WHERE EXISTS (SELECT 1 FROM topic_unlocks WHERE user_id = ? AND topic_id = ? AND charged = 0)`).bind(user.id, -KEY_PRICE, user.id, topicId),
+          env.DB.prepare(`UPDATE topic_unlocks SET charged = 1 WHERE user_id = ? AND topic_id = ? AND charged = 0`).bind(user.id, topicId),
+        ]);
+        if (!(await isUnlocked(env, user, topicId))) return json({ error: 'insufficient_funds', price: KEY_PRICE }, 400, h);
+        const fresh = await env.DB.prepare('SELECT dinor FROM users WHERE id = ?').bind(user.id).first();
+        return json({ unlocked: true, price: KEY_PRICE, dinor: fresh.dinor }, 200, h);
+      }
+
+      // Reyting: topilgan dinor bo'yicha (sarflash reytingni tushirmaydi). Boshqalarga faqat qisqartirilgan ism ko'rinadi.
+      if (path === '/leaderboard' && req.method === 'GET') {
+        const week = url.searchParams.get('period') !== 'all';
+        const since = week ? `AND date(w.created_at,'+5 hours') >= date('now','+5 hours','weekday 0','-6 days')` : '';
+        const earned = `SELECT w.user_id, SUM(w.amount) AS pts FROM wallet_tx w WHERE w.amount > 0 AND w.reason IN ('test','xatolar') ${since} GROUP BY w.user_id`;
+        const { results: top } = await env.DB.prepare(
+          `SELECT u.id, u.name, e.pts FROM (${earned}) e JOIN users u ON u.id = e.user_id WHERE u.role = 'student' ORDER BY e.pts DESC, u.id LIMIT 20`).all();
+        const mine = await env.DB.prepare(`SELECT COALESCE((SELECT pts FROM (${earned}) WHERE user_id = ?), 0) AS pts`).bind(user.id).first();
+        const better = await env.DB.prepare(
+          `SELECT COUNT(*) AS n FROM (${earned}) e JOIN users u ON u.id = e.user_id WHERE u.role = 'student' AND e.pts > ?`).bind(mine.pts).first();
+        let place = 0, prev = null, shown = 0;
+        const rows = top.map((r, i) => { if (r.pts !== prev) { place = i + 1; prev = r.pts; } return { place, name: shortName(r.name), pts: r.pts, me: r.id === user.id }; });
+        return json({ period: week ? 'week' : 'all', top: rows, me: { pts: mine.pts, place: user.role === 'student' && mine.pts > 0 ? better.n + 1 : null } }, 200, h);
       }
 
       // ---------- O'qituvchi / admin ----------

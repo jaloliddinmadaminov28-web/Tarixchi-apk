@@ -66,3 +66,25 @@ CREATE TABLE IF NOT EXISTS wallet_tx (
 CREATE INDEX IF NOT EXISTS idx_q_topic ON questions(topic_id);
 CREATE INDEX IF NOT EXISTS idx_att_user ON attempts(user_id, topic_id);
 CREATE INDEX IF NOT EXISTS idx_tx_user ON wallet_tx(user_id);
+
+-- Day 6: iqtisod (Pass Key, o'tkazmalar, reyting)
+ALTER TABLE users ADD COLUMN code TEXT;                      -- hamyon kodi (o'tkazmalar uchun)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_code ON users(code);
+CREATE TABLE IF NOT EXISTS topic_unlocks (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  topic_id INTEGER NOT NULL REFERENCES topics(id) ON DELETE CASCADE,
+  price INTEGER NOT NULL,
+  charged INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (user_id, topic_id)
+);
+CREATE TABLE IF NOT EXISTS transfers (
+  ref TEXT PRIMARY KEY,
+  from_id INTEGER NOT NULL REFERENCES users(id),
+  to_id INTEGER NOT NULL REFERENCES users(id),
+  amount INTEGER NOT NULL,
+  fee INTEGER NOT NULL,
+  status INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_tx_created ON wallet_tx(created_at);

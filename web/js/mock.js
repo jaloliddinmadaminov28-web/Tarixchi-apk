@@ -14,14 +14,14 @@
     3: [["Amir Temur qaysi yilda tug'ilgan?", ['1336-yil', '1370-yil', '1405-yil', '1219-yil'], 0, "Amir Temur 1336-yil 9-aprelda Kesh (Shahrisabz) yaqinida tug'ilgan. 1370 — taxtga chiqqan yil."],
         ["Ulug'bek rasadxonasi qaysi shaharda qurilgan?", ['Samarqand', 'Buxoro', 'Xiva', 'Toshkent'], 0, "Ulug'bek rasadxonasi Samarqandda 1420-yillarda qurilgan."]],
   };
-  const best = {}; const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
+  const best = {}; const keyed = new Set(); const earnedTx = () => tx.filter((x) => x.amount > 0 && (x.reason === 'test' || x.reason === 'xatolar')).reduce((s, x) => s + x.amount, 0); const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
   window.MockApi = {
     me: () => delay({ id: 0, name: 'Sardor', role: 'teacher', dinor, streak: 3 }),
     subjects: () => delay(subjects),
     topics: (slug) => {
       let prevOk = true;
       return delay((topics[slug] || []).map(([id, title]) => {
-        const t = { id, title, best: best[id] ?? null, unlocked: prevOk, hasQuestions: !!Q[id] };
+        const t = { id, title, best: best[id] ?? null, unlocked: prevOk || keyed.has(id), keyed: keyed.has(id), hasQuestions: !!Q[id] };
         prevOk = (best[id] ?? 0) >= 70; return t;
       }));
     },
@@ -36,6 +36,25 @@
     importQuestions: (id, qs) => { const cur = (Q[id] = Q[id] || []); const seen = new Set(cur.map((q) => q[0].toLowerCase())); let added = 0;
       qs.forEach((q) => { if (!seen.has(q.text.toLowerCase())) { seen.add(q.text.toLowerCase()); cur.push([q.text, q.options, q.correct, q.explanation || null]); added++; } });
       return delay({ added, skipped: qs.length - added }); },
+    wallet: () => delay({ dinor, code: 'K7M2QX', tx: tx.slice(0, 20), keyPrice: 75, fee: 1 }),
+    send: (to, amount) => {
+      to = String(to).toUpperCase();
+      if (to === 'K7M2QX') return Promise.reject(new Error('cannot_send_to_self'));
+      if (to !== 'ALI123') return Promise.reject(new Error('recipient_not_found'));
+      if (!Number.isInteger(amount) || amount < 1 || amount > 1000) return Promise.reject(new Error('bad_amount'));
+      if (dinor < amount + 1) return Promise.reject(new Error('insufficient_funds'));
+      dinor -= amount + 1; tx.unshift({ amount: -1, reason: 'fee', created_at: new Date().toISOString() }, { amount: -amount, reason: 'send:Ali K.', created_at: new Date().toISOString() });
+      return delay({ sent: amount, fee: 1, to: 'Ali K.', dinor });
+    },
+    passKey: (id) => {
+      id = Number(id);
+      if (keyed.has(id)) return Promise.reject(new Error('already_unlocked'));
+      if (dinor < 75) return Promise.reject(new Error('insufficient_funds'));
+      dinor -= 75; keyed.add(id); tx.unshift({ amount: -75, reason: 'passkey', created_at: new Date().toISOString() });
+      return delay({ unlocked: true, price: 75, dinor });
+    },
+    leaderboard: (period) => { const me = earnedTx(); const rows = [['Dilnoza R.', 310], ['Jasur T.', 240], ['Madina A.', 180], ['Sardor', me], ['Ali K.', 40]].sort((a, b) => b[1] - a[1]);
+      return delay({ period, top: rows.map(([name, pts], i) => ({ place: i + 1, name, pts, me: name === 'Sardor' })), me: { pts: me, place: rows.findIndex((r) => r[0] === 'Sardor') + 1 } }); },
     stats: () => delay({ dinor, streak: 3, tests, accuracy: tot ? Math.round(100 * sc / tot) : null, mistakes: { total: mist.size, due: mist.size },
       recent: hist.slice(0, 5), tx: tx.slice(0, 5),
       weak: Object.entries(best).filter(([, v]) => v < 70).map(([id, v]) => ({ id: +id, title: (topics['uz-tarix'].find((x) => x[0] === +id) || [0, 'Mavzu'])[1], best: v })).slice(0, 3) }),
