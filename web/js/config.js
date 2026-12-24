@@ -1,5 +1,5 @@
 // API_URL bo'sh bo'lsa ilova demo rejimda (mock ma'lumotlar bilan) ishlaydi.
 window.CONFIG = {
-  API_URL: '',            // masalan: 'https://tarixchi2-api.<akkaunt>.workers.dev'
-  BOT_USERNAME: '',       // Telegram bot nomi (@siz)
+  API_URL: 'https://tarixchi-apk.jaloliddinmadaminov28.workers.dev',
+  BOT_USERNAME: 'Tarixchimiz558_bot',   // Telegram bot nomi (@siz)
 };
