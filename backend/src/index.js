@@ -6,8 +6,9 @@ const sha256 = async (s) => hex(await crypto.subtle.digest('SHA-256', enc.encode
 function cors(env, req) {
   const origin = req.headers.get('Origin') || '';
   const allow = env.ALLOWED_ORIGIN || '*';
+  const list = allow.split(',').map((x) => x.trim()).filter(Boolean);
   return {
-    'Access-Control-Allow-Origin': allow === '*' ? '*' : origin === allow ? origin : allow,
+    'Access-Control-Allow-Origin': allow === '*' ? '*' : list.includes(origin) ? origin : list[0],
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     Vary: 'Origin',
