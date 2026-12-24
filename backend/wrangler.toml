@@ -8,4 +8,5 @@ database_name = "tarixchi2"
 database_id = "aacea163-72fd-4fd6-b605-30192591c1b6"
 
 # Maxfiy o'zgaruvchilar (kodda emas): wrangler secret put BOT_TOKEN / ADMIN_TG_ID / GEMINI_API_KEY
-# [vars] ALLOWED_ORIGIN = "https://venerable-horse-704fcc.netlify.app"
+[vars]
+ALLOWED_ORIGIN = "https://venerable-horse-704fcc.netlify.app"   # ochiq qiymat, maxfiy emas
