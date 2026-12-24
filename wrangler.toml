@@ -1,0 +1,13 @@
+# Repo ildizidan build qilinganda (Cloudflare Workers Builds, Root directory bo'sh bo'lsa)
+# backend Worker'ini joylaydi. backend/wrangler.toml bilan bir xil bo'lishi kerak.
+name = "tarixchi-apk"
+main = "backend/src/index.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tarixchi2"
+database_id = "aacea163-72fd-4fd6-b605-30192591c1b6"
+
+[vars]
+ALLOWED_ORIGIN = "https://venerable-horse-704fcc.netlify.app"
