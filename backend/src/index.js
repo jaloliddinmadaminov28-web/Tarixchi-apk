@@ -96,6 +96,146 @@ async function isUnlocked(env, user, topicId) {
   return !!list.find((x) => x.id === Number(topicId))?.unlocked;
 }
 
+// ---- AI ustoz (matnli, Gemini) ----
+const TUTOR_LIMIT = 20;            // bir foydalanuvchiga kuniga (Toshkent kuni)
+const TUTOR_MAX_CHARS = 1000;
+const TUTOR_SYSTEM = `Sen "Tarixchi" ta'lim ilovasining AI ustozisan. O'quvchilar maktab o'quvchilari.
+Qoidalar:
+- Faqat o'zbek tilida (lotin yozuvida), sodda, mehribon va qisqa javob ber (6-8 gapdan oshmasin).
+- O'quvchi qiynalayotgan mavzuni tushuntir, misol keltir, oxirida 1 ta qisqa tekshiruv savoli ber.
+- Tayyor javobni berib qo'yma: avval o'ylashga yo'naltir, keyin tushuntir.
+- Aniq bilmagan sana, ism yoki faktni to'qima: "aniq bilmayman, darslikdan tekshiring" de.
+- Mavzudan tashqari yoki nomaqbul savollarga muloyimlik bilan rad ber va darsga qaytar.
+- O'quvchidan ism, telefon, manzil kabi shaxsiy ma'lumot so'rama.`;
+
+function cleanText(x) { return typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, TUTOR_MAX_CHARS) : ''; }
+
+async function tutorReply(env, body, user) {
+  const message = cleanText(body && body.message);
+  if (!message) return { status: 400, error: 'empty_message' };
+  const hist = Array.isArray(body.history) ? body.history.slice(-6) : [];
+  const contents = [];
+  for (const t of hist) {
+    const text = cleanText(t && t.text);
+    if (text && (t.role === 'user' || t.role === 'model')) contents.push({ role: t.role, parts: [{ text }] });
+  }
+  // Gemini suhbat navbati: birinchi xabar 'user' bo'lishi kerak va rollar almashib kelishi kerak
+  while (contents.length && contents[0].role !== 'user') contents.shift();
+  const turns = [];
+  for (const c of contents) { if (!turns.length || turns[turns.length - 1].role !== c.role) turns.push(c); }
+  if (turns.length && turns[turns.length - 1].role === 'user') turns.pop();
+  turns.push({ role: 'user', parts: [{ text: message }] });
+
+  // Kontekst: mavzu nomi va o'quvchining shu mavzudagi xatolari (ism yoki boshqa shaxsiy ma'lumotsiz)
+  let ctx = '';
+  const topicId = Number(body.topic_id);
+  if (Number.isInteger(topicId) && topicId > 0) {
+    if (!(await isUnlocked(env, user, topicId))) return { status: 403, error: 'locked' };
+    const t = await env.DB.prepare('SELECT t.title, s.title AS subject FROM topics t JOIN subjects s ON s.id = t.subject_id WHERE t.id = ?').bind(topicId).first();
+    if (t) {
+      ctx = `Fan: ${t.subject}. Mavzu: ${t.title}.`;
+      const { results } = await env.DB.prepare(
+        `SELECT q.text, q.explanation FROM mistakes m JOIN questions q ON q.id = m.question_id
+         WHERE m.user_id = ? AND q.topic_id = ? ORDER BY m.wrong_count DESC LIMIT 5`
+      ).bind(user.id, topicId).all();
+      if (results.length) ctx += '\nO\'quvchi xato qilgan savollar:\n' + results.map((q, i) => `${i + 1}. ${q.text}${q.explanation ? ' (izoh: ' + q.explanation + ')' : ''}`).join('\n');
+    }
+  }
+
+  // Kunlik limit: avval band qilamiz (poyga holatiga qarshi), Gemini xato bersa qaytaramiz
+  const limit = Number(env.TUTOR_DAILY_LIMIT) > 0 ? Number(env.TUTOR_DAILY_LIMIT) : TUTOR_LIMIT;
+  const day = "date('now','+5 hours')";
+  await env.DB.prepare(`INSERT OR IGNORE INTO tutor_usage (user_id, day, n) VALUES (?, ${day}, 0)`).bind(user.id).run();
+  const claim = await env.DB.prepare(`UPDATE tutor_usage SET n = n + 1 WHERE user_id = ? AND day = ${day} AND n < ?`).bind(user.id, limit).run();
+  if (!claim.meta || claim.meta.changes !== 1) return { status: 429, error: 'daily_limit', limit };
+  const release = () => env.DB.prepare(`UPDATE tutor_usage SET n = MAX(n - 1, 0) WHERE user_id = ? AND day = ${day}`).bind(user.id).run();
+
+  if (!env.GEMINI_API_KEY) { await release(); return { status: 503, error: 'tutor_unavailable' }; }
+  // Model nomi o'zgarib turadi: GEMINI_MODEL birinchi, topilmasa (404) zaxira modellar sinab ko'riladi
+  const clean = (m) => String(m || '').replace(/[^\w.\-]/g, '');
+  const models = [...new Set([clean(env.GEMINI_MODEL), 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'].filter(Boolean))];
+  const payload = JSON.stringify({
+    systemInstruction: { parts: [{ text: TUTOR_SYSTEM + (ctx ? '\n\n' + ctx : '') }] },
+    contents: turns,
+    generationConfig: { maxOutputTokens: 700, temperature: 0.6 },
+  });
+  let text = '';
+  try {
+    let data = null;
+    for (const model of models) {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+        body: payload,
+      });
+      if (res.status === 404) continue;
+      if (!res.ok) throw new Error('gemini_' + res.status);
+      data = await res.json();
+      break;
+    }
+    if (!data) throw new Error('gemini_no_model');
+    text = ((data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || []).map((p) => p.text || '').join('').trim();
+    if (!text) throw new Error('gemini_empty');
+  } catch (e) {
+    await release();
+    return { status: 502, error: 'tutor_failed' };
+  }
+  const row = await env.DB.prepare(`SELECT n FROM tutor_usage WHERE user_id = ? AND day = ${day}`).bind(user.id).first();
+  return { status: 200, reply: text, left: Math.max(limit - (row ? row.n : limit), 0) };
+}
+
+
+// ---- Ovoz (ElevenLabs): nutq -> matn va matn -> nutq. Kalit faqat serverda. ----
+const VOICE_LIMIT = 20;            // har bir turdan kuniga
+const VOICE_MAX_AUDIO = 1_500_000; // ~60 soniya
+const VOICE_MAX_TEXT = 700;
+async function claimVoice(env, userId, kind) {
+  const limit = Number(env.VOICE_DAILY_LIMIT) > 0 ? Number(env.VOICE_DAILY_LIMIT) : VOICE_LIMIT;
+  const day = "date('now','+5 hours')";
+  await env.DB.prepare(`INSERT OR IGNORE INTO voice_usage (user_id, day, kind, n) VALUES (?, ${day}, ?, 0)`).bind(userId, kind).run();
+  const c = await env.DB.prepare(`UPDATE voice_usage SET n = n + 1 WHERE user_id = ? AND day = ${day} AND kind = ? AND n < ?`).bind(userId, kind, limit).run();
+  if (!c.meta || c.meta.changes !== 1) return null;
+  return () => env.DB.prepare(`UPDATE voice_usage SET n = MAX(n - 1, 0) WHERE user_id = ? AND day = ${day} AND kind = ?`).bind(userId, kind).run();
+}
+async function voiceStt(env, req, user, h) {
+  if (!env.ELEVENLABS_API_KEY) return json({ error: 'voice_unavailable' }, 503, h);
+  const type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+  if (!/^audio\/[\w.+-]+$/.test(type)) return json({ error: 'bad_audio' }, 415, h);
+  const buf = await req.arrayBuffer();
+  if (!buf.byteLength) return json({ error: 'bad_audio' }, 400, h);
+  if (buf.byteLength > VOICE_MAX_AUDIO) return json({ error: 'audio_too_long' }, 413, h);
+  const release = await claimVoice(env, user.id, 'stt');
+  if (!release) return json({ error: 'daily_limit' }, 429, h);
+  try {
+    const fd = new FormData();
+    fd.append('model_id', env.ELEVENLABS_STT_MODEL || 'scribe_v1');
+    fd.append('language_code', 'uzb');
+    fd.append('file', new Blob([buf], { type }), 'audio.' + (type.split('/')[1] || 'webm').replace(/[^\w]/g, ''));
+    const res = await fetch('https://api.elevenlabs.io/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': env.ELEVENLABS_API_KEY }, body: fd });
+    if (!res.ok) throw new Error('stt_' + res.status);
+    const text = cleanText((await res.json()).text);
+    if (!text) { await release(); return json({ error: 'no_speech' }, 422, h); }
+    return json({ text }, 200, h);
+  } catch (e) { await release(); return json({ error: 'voice_failed' }, 502, h); }
+}
+async function voiceTts(env, req, user, h) {
+  if (!env.ELEVENLABS_API_KEY) return json({ error: 'voice_unavailable' }, 503, h);
+  let body = {}; try { body = await req.json(); } catch (e) {}
+  const text = typeof body.text === 'string' ? body.text.replace(/[*_#`>]+/g, '').replace(/\s+/g, ' ').trim().slice(0, VOICE_MAX_TEXT) : '';
+  if (!text) return json({ error: 'empty_message' }, 400, h);
+  const release = await claimVoice(env, user.id, 'tts');
+  if (!release) return json({ error: 'daily_limit' }, 429, h);
+  const voice = String(env.ELEVENLABS_VOICE_ID || '21m00Tcm4TlvDq8ikWAM').replace(/[^\w]/g, '');
+  try {
+    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_64`, {
+      method: 'POST', headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, model_id: env.ELEVENLABS_MODEL || 'eleven_v3' }),
+    });
+    if (!res.ok) throw new Error('tts_' + res.status);
+    return new Response(res.body, { status: 200, headers: { ...h, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' } });
+  } catch (e) { await release(); return json({ error: 'voice_failed' }, 502, h); }
+}
+
 export default {
   async fetch(req, env) {
     const h = cors(env, req);
@@ -124,6 +264,20 @@ export default {
       if (!user) return json({ error: 'unauthorized' }, 401, h);
 
       if (path === '/me') return json({ id: user.id, name: user.name, role: user.role, dinor: user.dinor, streak: user.streak }, 200, h);
+
+      if (path === '/tutor' && req.method === 'POST') {
+        const out = await tutorReply(env, await req.json(), user);
+        if (out.status !== 200) return json({ error: out.error, limit: out.limit }, out.status, h);
+        return json({ reply: out.reply, left: out.left }, 200, h);
+      }
+      if (path === '/tutor/left' && req.method === 'GET') {
+        const limit = Number(env.TUTOR_DAILY_LIMIT) > 0 ? Number(env.TUTOR_DAILY_LIMIT) : TUTOR_LIMIT;
+        const row = await env.DB.prepare("SELECT n FROM tutor_usage WHERE user_id = ? AND day = date('now','+5 hours')").bind(user.id).first();
+        return json({ left: Math.max(limit - (row ? row.n : 0), 0), limit, voice: !!env.ELEVENLABS_API_KEY }, 200, h);
+      }
+
+      if (path === '/voice/stt' && req.method === 'POST') return voiceStt(env, req, user, h);
+      if (path === '/voice/tts' && req.method === 'POST') return voiceTts(env, req, user, h);
 
       if (path === '/subjects') {
         const { results } = await env.DB.prepare('SELECT slug, title, active FROM subjects ORDER BY sort').all();

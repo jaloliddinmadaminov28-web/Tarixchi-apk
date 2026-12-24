@@ -14,7 +14,7 @@
     3: [["Amir Temur qaysi yilda tug'ilgan?", ['1336-yil', '1370-yil', '1405-yil', '1219-yil'], 0, "Amir Temur 1336-yil 9-aprelda Kesh (Shahrisabz) yaqinida tug'ilgan. 1370 — taxtga chiqqan yil."],
         ["Ulug'bek rasadxonasi qaysi shaharda qurilgan?", ['Samarqand', 'Buxoro', 'Xiva', 'Toshkent'], 0, "Ulug'bek rasadxonasi Samarqandda 1420-yillarda qurilgan."]],
   };
-  const best = {}; const keyed = new Set(); const earnedTx = () => tx.filter((x) => x.amount > 0 && (x.reason === 'test' || x.reason === 'xatolar')).reduce((s, x) => s + x.amount, 0); const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
+  let tutorUsed = 0; const best = {}; const keyed = new Set(); const earnedTx = () => tx.filter((x) => x.amount > 0 && (x.reason === 'test' || x.reason === 'xatolar')).reduce((s, x) => s + x.amount, 0); const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
   window.MockApi = {
     me: () => delay({ id: 0, name: 'Sardor', role: 'teacher', dinor, streak: 3 }),
     subjects: () => delay(subjects),
@@ -63,6 +63,13 @@
       const review = answers.map((a) => { const tid = Math.floor(a.qid / 100), q = Q[tid][a.qid - tid * 100]; const ok = a.choice === q[2]; if (ok) mist.delete(a.qid); return { qid: a.qid, ok, correct: q[2], explanation: q[3] }; });
       const score = review.filter((r) => r.ok).length; dinor += score * 2;
       return delay({ score, total: review.length, pct: Math.round(100 * score / review.length), reward: score * 2, review, remaining: mist.size });
+    },
+    tutorLeft: () => delay({ left: Math.max(20 - tutorUsed, 0), limit: 20, voice: false }),
+    tutor: (message, topic_id, history) => {
+      if (tutorUsed >= 20) return Promise.reject(new Error('daily_limit'));
+      tutorUsed++;
+      const reply = "Demo javob: haqiqiy AI ustoz ishlaganda bu yerda Gemini javobi chiqadi. Siz yozdingiz: «" + message.slice(0, 80) + "». Keling, birga o'ylaymiz: bu mavzuning eng muhim sanasi yoki shaxsi kim edi?";
+      return delay({ reply, left: 20 - tutorUsed });
     },
     submit: (id, answers) => {
       id = Number(id);

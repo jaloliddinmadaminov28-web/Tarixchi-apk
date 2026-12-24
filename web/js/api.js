@@ -30,6 +30,22 @@
     stats: () => call('/me/stats'),
     mistakes: () => call('/mistakes'),
     mistakesSubmit: (answers) => call('/mistakes/submit', { method: 'POST', body: JSON.stringify({ answers }) }),
+    tutor: (message, topic_id, history) => call('/tutor', { method: 'POST', body: JSON.stringify({ message, topic_id: topic_id || undefined, history }) }),
+    tutorLeft: () => call('/tutor/left'),
+    stt: async (blob) => {
+      const token = store.get('token');
+      const res = await fetch(base + '/voice/stt', { method: 'POST', headers: { 'Content-Type': blob.type || 'audio/webm', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: blob });
+      if (res.status === 401) { store.del('token'); location.hash = '#/login'; throw new Error('unauthorized'); }
+      if (!res.ok) { let code = 'http_' + res.status; try { code = (await res.json()).error || code; } catch (e) {} throw new Error(code); }
+      return res.json();
+    },
+    tts: async (text) => {
+      const token = store.get('token');
+      const res = await fetch(base + '/voice/tts', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify({ text }) });
+      if (res.status === 401) { store.del('token'); location.hash = '#/login'; throw new Error('unauthorized'); }
+      if (!res.ok) { let code = 'http_' + res.status; try { code = (await res.json()).error || code; } catch (e) {} throw new Error(code); }
+      return res.blob();
+    },
     submit: (id, answers) => call(`/topics/${id}/submit`, { method: 'POST', body: JSON.stringify({ answers }) }),
   } : { demo: true, store, ...window.MockApi };
 })();

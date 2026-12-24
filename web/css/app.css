@@ -33,3 +33,18 @@ nav a[aria-current]{background:var(--acbg);color:var(--ac)}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 a.pill,a.opt{color:inherit;text-decoration:none}
 select.opt,input.opt,textarea.opt{appearance:auto}
+
+/* AI ustoz chat */
+.chat{display:flex;flex-direction:column;gap:10px;min-height:40vh}
+.msg{max-width:86%;padding:10px 14px;border-radius:18px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+.msg.ai{align-self:flex-start;background:var(--card);border:1px solid var(--bd);border-bottom-left-radius:6px}
+.msg.me{align-self:flex-end;background:var(--ac);color:#fff;border-bottom-right-radius:6px}
+[data-theme=dark] .msg.me{background:#D81B60}
+.msg .spk{display:block;margin-top:6px;border:0;background:none;color:var(--mu);font:600 12px Inter,system-ui,sans-serif;cursor:pointer;padding:4px 0}
+.composer{position:sticky;bottom:88px;display:flex;gap:8px;align-items:flex-end;background:var(--bg);padding:8px 0}
+[data-theme=dark] .composer{background:transparent;backdrop-filter:blur(8px)}
+.composer textarea{flex:1;min-height:46px;max-height:120px;resize:none;border:1px solid var(--bd);border-radius:16px;padding:12px;background:var(--card);color:var(--tx);font:15px/1.3 Inter,system-ui,sans-serif}
+.composer .btn{min-width:46px;padding:0 14px}
+.composer .rec{background:var(--bad)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chips button{border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:999px;padding:8px 12px;font:500 13px Inter,system-ui,sans-serif;cursor:pointer}

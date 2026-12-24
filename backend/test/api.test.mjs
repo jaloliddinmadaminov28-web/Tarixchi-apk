@@ -295,3 +295,143 @@ test('reyting: topilgan dinor bo\'yicha, ustozlar chiqmaydi, ism qisqartiriladi,
   const none = (await call('GET', '/leaderboard', 'tok2')).body; // ustoz reytingda yo'q
   assert.equal(none.me.place, null);
 });
+
+// ---- AI ustoz (Gemini) ----
+function mockGemini(handler) {
+  const calls = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://generativelanguage.googleapis.com/')) return orig(url, init);
+    const body = JSON.parse(init.body);
+    calls.push({ url: String(url), key: init.headers['x-goog-api-key'], body });
+    return handler(String(url), body, calls.length);
+  };
+  return { calls, restore: () => { globalThis.fetch = orig; } };
+}
+const okReply = (text) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 });
+
+test('AI ustoz: javob qaytadi, kontekstga mavzu va xatolar kiradi, shaxsiy ma\'lumot kirmaydi, kalit faqat serverda', async () => {
+  const { call, env, r } = setup();
+  env.GEMINI_API_KEY = 'SECRET-KEY';
+  r.exec(`INSERT INTO mistakes (user_id,question_id,box,next_review,wrong_count) VALUES (1,1,0,datetime('now'),3)`);
+  const g = mockGemini(() => okReply('Salom! Keling, birga o\'ylaymiz.'));
+  try {
+    const out = await call('POST', '/tutor', 'tok1', { topic_id: 1, message: '  Bu mavzuni tushunmadim  ', history: [
+      { role: 'model', text: 'eski' }, { role: 'user', text: 'savol1' }, { role: 'user', text: 'savol2' }, { role: 'model', text: 'javob' }, { role: 'x', text: 'zararli' }] });
+    assert.equal(out.status, 200);
+    assert.equal(out.body.reply, 'Salom! Keling, birga o\'ylaymiz.');
+    assert.equal(out.body.left, 19);
+    assert.equal(g.calls[0].key, 'SECRET-KEY');
+    const sent = JSON.stringify(g.calls[0].body);
+    assert.ok(sent.includes('Mavzu: T1') && sent.includes('Savol 0'));
+    assert.ok(!sent.includes('Ali') && !sent.includes('SECRET-KEY'));
+    const roles = g.calls[0].body.contents.map((c) => c.role);
+    assert.equal(roles[0], 'user'); assert.equal(roles.at(-1), 'user');
+    for (let i = 1; i < roles.length; i++) assert.notEqual(roles[i], roles[i - 1]);
+    assert.equal(g.calls[0].body.contents.at(-1).parts[0].text, 'Bu mavzuni tushunmadim');
+    assert.ok(!sent.includes('zararli'));
+    assert.deepEqual((await call('GET', '/tutor/left', 'tok1')).body, { left: 19, limit: 20, voice: false });
+  } finally { g.restore(); }
+});
+
+test('AI ustoz: kunlik limit, xatoda limit qaytariladi, kalitsiz 503, bo\'sh xabar 400, tokensiz 401', async () => {
+  const { call, env } = setup();
+  assert.equal((await call('POST', '/tutor', null, { message: 'a' })).status, 401);
+  assert.equal((await call('POST', '/tutor', 'tok1', { message: '   ' })).status, 400);
+  const noKey = await call('POST', '/tutor', 'tok1', { message: 'salom' });
+  assert.equal(noKey.status, 503);
+  assert.equal((await call('GET', '/tutor/left', 'tok1')).body.left, 20); // band qilingan joy qaytarildi
+  env.GEMINI_API_KEY = 'k'; env.TUTOR_DAILY_LIMIT = '2';
+  let fail = true;
+  const g = mockGemini(() => (fail ? new Response('boom', { status: 500 }) : okReply('ok')));
+  try {
+    assert.equal((await call('POST', '/tutor', 'tok1', { message: 'salom' })).status, 502);
+    assert.equal((await call('GET', '/tutor/left', 'tok1')).body.left, 2);
+    fail = false;
+    assert.equal((await call('POST', '/tutor', 'tok1', { message: '1' })).body.left, 1);
+    assert.equal((await call('POST', '/tutor', 'tok1', { message: '2' })).body.left, 0);
+    const over = await call('POST', '/tutor', 'tok1', { message: '3' });
+    assert.equal(over.status, 429); assert.equal(over.body.error, 'daily_limit');
+    assert.equal(g.calls.length, 3); // limitdan keyin Gemini'ga murojaat yo'q
+    assert.equal((await call('POST', '/tutor', 'tok2', { message: 'ustoz' })).status, 200); // boshqa foydalanuvchiga ta'sir qilmaydi
+  } finally { g.restore(); }
+});
+
+test('AI ustoz: model topilmasa (404) zaxira modelga o\'tadi; yopiq mavzu kontekstga olinmaydi', async () => {
+  const { call, env, r } = setup();
+  env.GEMINI_API_KEY = 'k'; env.GEMINI_MODEL = 'yoq-model';
+  const g = mockGemini((url) => (url.includes('/yoq-model:') ? new Response('nf', { status: 404 }) : okReply('zaxira')));
+  try {
+    const out = await call('POST', '/tutor', 'tok1', { message: 'salom' });
+    assert.equal(out.status, 200); assert.equal(out.body.reply, 'zaxira');
+    assert.ok(g.calls[0].url.includes('/yoq-model:') && !g.calls[1].url.includes('/yoq-model:'));
+    const locked = await call('POST', '/tutor', 'tok1', { message: 'salom', topic_id: 2 });
+    assert.equal(locked.status, 403); assert.equal(locked.body.error, 'locked');
+    assert.equal(r.prepare("SELECT n FROM tutor_usage WHERE user_id=1").get().n, 1); // 403 limitni yemadi
+  } finally { g.restore(); }
+});
+
+// ---- Ovoz (ElevenLabs) ----
+function mockEleven(handler) {
+  const calls = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://api.elevenlabs.io/')) return orig(url, init);
+    calls.push({ url: String(url), init });
+    return handler(String(url), init, calls.length);
+  };
+  return { calls, restore: () => { globalThis.fetch = orig; } };
+}
+const rawCall = (env, path, token, body, type) => worker.fetch(new Request('https://x' + path, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': type }, body }), env);
+
+test('ovoz: kalitsiz 503, tokensiz 401, /tutor/left voice bayrog\'ini beradi', async () => {
+  const { call, env } = setup();
+  assert.equal((await rawCall(env, '/voice/tts', 'tok1', JSON.stringify({ text: 'a' }), 'application/json')).status, 503);
+  assert.equal((await call('GET', '/tutor/left', 'tok1')).body.voice, false);
+  env.ELEVENLABS_API_KEY = 'EL-KEY';
+  assert.equal((await call('GET', '/tutor/left', 'tok1')).body.voice, true);
+  const res = await worker.fetch(new Request('https://x/voice/tts', { method: 'POST', body: '{}' }), env);
+  assert.equal(res.status, 401);
+});
+
+test('ovoz: nutq->matn (uzb), noto\'g\'ri tur/katta fayl rad, limit va xatoda qaytarish', async () => {
+  const { env, r } = setup();
+  env.ELEVENLABS_API_KEY = 'EL-KEY'; env.VOICE_DAILY_LIMIT = '2';
+  let mode = 'ok';
+  const g = mockEleven(() => (mode === 'ok' ? new Response(JSON.stringify({ text: ' Salom  ustoz ' }), { status: 200 }) : mode === 'empty' ? new Response(JSON.stringify({ text: '' }), { status: 200 }) : new Response('x', { status: 500 })));
+  try {
+    const audio = new Uint8Array([1, 2, 3, 4]);
+    assert.equal((await rawCall(env, '/voice/stt', 'tok1', audio, 'text/plain')).status, 415);
+    assert.equal((await rawCall(env, '/voice/stt', 'tok1', new Uint8Array(1_600_000), 'audio/webm')).status, 413);
+    const ok = await rawCall(env, '/voice/stt', 'tok1', audio, 'audio/webm;codecs=opus');
+    assert.equal(ok.status, 200); assert.deepEqual(await ok.json(), { text: 'Salom ustoz' });
+    assert.equal(g.calls[0].init.headers['xi-api-key'], 'EL-KEY');
+    assert.equal(g.calls[0].init.body.get('language_code'), 'uzb');
+    mode = 'empty';
+    assert.equal((await rawCall(env, '/voice/stt', 'tok1', audio, 'audio/webm')).status, 422);
+    mode = 'fail';
+    assert.equal((await rawCall(env, '/voice/stt', 'tok1', audio, 'audio/webm')).status, 502);
+    assert.equal(r.prepare("SELECT n FROM voice_usage WHERE user_id=1 AND kind='stt'").get().n, 1); // faqat muvaffaqiyatli urinish hisoblandi
+    mode = 'ok';
+    assert.equal((await rawCall(env, '/voice/stt', 'tok1', audio, 'audio/webm')).status, 200);
+    const over = await rawCall(env, '/voice/stt', 'tok1', audio, 'audio/webm');
+    assert.equal(over.status, 429); assert.equal((await over.json()).error, 'daily_limit');
+  } finally { g.restore(); }
+});
+
+test('ovoz: matn->nutq audio/mpeg qaytaradi, matn tozalanadi va qisqartiriladi, limit alohida', async () => {
+  const { env } = setup();
+  env.ELEVENLABS_API_KEY = 'EL-KEY'; env.VOICE_DAILY_LIMIT = '1'; env.ELEVENLABS_VOICE_ID = 'voice/../x';
+  const g = mockEleven(() => new Response(new Uint8Array([7, 7, 7]), { status: 200 }));
+  try {
+    assert.equal((await rawCall(env, '/voice/tts', 'tok1', JSON.stringify({ text: '  ' }), 'application/json')).status, 400);
+    const res = await rawCall(env, '/voice/tts', 'tok1', JSON.stringify({ text: '**Salom** ' + 'a'.repeat(900) }), 'application/json');
+    assert.equal(res.status, 200); assert.equal(res.headers.get('Content-Type'), 'audio/mpeg');
+    assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], [7, 7, 7]);
+    const sent = JSON.parse(g.calls[0].init.body);
+    assert.ok(!sent.text.includes('*') && sent.text.length <= 700 && sent.model_id === 'eleven_v3');
+    assert.ok(g.calls[0].url.includes('/text-to-speech/voicex?')); // voice id tozalangan
+    assert.equal((await rawCall(env, '/voice/tts', 'tok1', JSON.stringify({ text: 'yana' }), 'application/json')).status, 429);
+    assert.equal((await rawCall(env, '/voice/tts', 'tok2', JSON.stringify({ text: 'ustoz' }), 'application/json')).status, 200);
+  } finally { g.restore(); }
+});

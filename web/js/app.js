@@ -20,19 +20,22 @@
   const loading = () => show(h('p', { class: 'mu' }, 'Yuklanmoqda…'));
   const fail = () => show(h('p', null, 'Xatolik yuz berdi.'), h('a', { class: 'btn', href: '#/' }, 'Bosh sahifaga'));
   const ERR = { insufficient_funds: "Dinor yetarli emas", recipient_not_found: 'Bunday kodli foydalanuvchi topilmadi', cannot_send_to_self: "O'zingizga yubora olmaysiz",
+    daily_limit: "Bugungi limit tugadi. Ertaga davom etamiz!", tutor_unavailable: 'AI ustoz hozircha ishlamayapti.', tutor_failed: "AI ustoz javob bera olmadi. Birozdan keyin urinib ko'ring.",
+    voice_unavailable: 'Ovozli rejim hali yoqilmagan.', voice_failed: 'Ovoz ishlamadi. Qayta urinib ko\'ring.', no_speech: 'Ovoz eshitilmadi. Yana gapirib ko\'ring.', audio_too_long: 'Yozuv juda uzun. Qisqaroq gapiring.',
     bad_amount: "Miqdor 1 dan 1000 gacha butun son bo'lishi kerak", already_unlocked: 'Bu mavzu allaqachon ochiq', locked: 'Mavzu qulflangan' };
   const errText = (e) => ERR[e.message] || 'Xatolik yuz berdi. Qayta urinib ko\'ring.';
   const reasonText = (r) => r === 'test' ? 'Test uchun' : r === 'xatolar' ? 'Xatolar ustida ishlash' : r === 'passkey' ? 'Pass Key' : r === 'fee' ? 'Komissiya'
     : r.startsWith('send:') ? 'Yuborildi: ' + r.slice(5) : r.startsWith('recv:') ? 'Qabul qilindi: ' + r.slice(5) : r;
   const KEY_PRICE = 75;
   let last = null; // oxirgi test natijasi
+  const chats = {}; // AI ustoz suhbatlari (mavzu bo'yicha, xotirada)
 
   let me = null; // joriy foydalanuvchi (rol uchun)
   const isTeacher = () => me && (me.role === 'teacher' || me.role === 'admin');
   function setNav(active) {
     $nav.hidden = !active;
     if (!active) return;
-    const items = [['#/', 'Bosh sahifa', 'home'], ['#/subjects', 'Fanlar', 'subjects'], ['#/results', 'Natijalar', 'results']];
+    const items = [['#/', 'Bosh', 'home'], ['#/subjects', 'Fanlar', 'subjects'], ['#/tutor', 'AI ustoz', 'tutor'], ['#/results', 'Natijalar', 'results']];
     if (isTeacher()) items.push(['#/teacher', 'Ustoz', 'teacher']);
     $nav.replaceChildren(...items.map(([href, label, key]) => h('a', { href, 'aria-current': key === active ? 'page' : false }, label)));
   }
@@ -113,7 +116,7 @@
       setNav(null); loading();
       const qs = await A.questions(id);
       if (!qs.length) return show(h('p', null, 'Bu mavzuda hali savol yo\'q.'), h('a', { class: 'btn', href: '#/subjects' }, 'Orqaga'));
-      runQuiz(qs, (answers) => A.submit(id, answers), '#/subjects');
+      runQuiz(qs, async (answers) => ({ ...(await A.submit(id, answers)), topicId: Number(id) }), '#/subjects');
     },
     async mistakes() {
       setNav('results'); loading();
@@ -130,6 +133,7 @@
       show(h('h1', null, 'Natijalar'),
         h('div', { class: 'grid', style: 'grid-template-columns:repeat(3,1fr)' }, stat(s.tests, 'Yechilgan test'), stat(s.accuracy == null ? '—' : s.accuracy + '%', "To'g'ri javob"), stat(s.streak + ' kun', 'Seriya')),
         h('a', { class: 'card', href: '#/wallet' }, h('span', { class: 'ico' }, '🪙'), h('span', { class: 'grow' }, h('b', null, s.dinor + ' dinor'), h('div', { class: 'mu' }, 'Hamyon, o\'tkazma, Pass Key'))),
+        h('a', { class: 'card', href: '#/tutor' }, h('span', { class: 'ico' }, '🤖'), h('span', { class: 'grow' }, h('b', null, 'AI ustoz'), h('div', { class: 'mu' }, 'Qiyin mavzuni so\'rang, tushuntirib beradi'))),
         h('a', { class: 'card', href: '#/rating' }, h('span', { class: 'ico' }, '🏆'), h('span', { class: 'grow' }, h('b', null, 'Reyting'), h('div', { class: 'mu' }, 'Eng ko\'p dinor topganlar'))),
         h('a', { class: 'card', href: '#/mistakes', style: s.mistakes.due ? 'border-color:var(--gold)' : '' }, h('span', { class: 'ico' }, '📓'),
           h('span', { class: 'grow' }, h('b', null, 'Xatolar ustida ishlash'), h('div', { class: 'mu' }, s.mistakes.due ? `${s.mistakes.due} ta savol takrorlashni kutyapti` : s.mistakes.total ? 'Hozircha takrorlash vaqti kelmagan' : 'Xato yo\'q')),
@@ -148,7 +152,96 @@
         r.review.map((x, n) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch' }, h('b', null, `${n + 1}-savol: ${x.ok ? "To'g'ri ✅" : "Noto'g'ri ❌"}`), x.explanation && h('div', { class: 'mu' }, x.explanation))),
         r.kind === 'mistakes' && r.remaining ? h('a', { class: 'btn', href: '#/mistakes' }, 'Davom etish') : null,
         h('a', { class: r.kind === 'mistakes' ? 'btn ghost' : 'btn', href: r.kind === 'mistakes' ? '#/results' : '#/subjects' }, r.kind === 'mistakes' ? 'Natijalarga' : 'Fanlarga qaytish'),
+        r.kind !== 'mistakes' && r.review.some((x) => !x.ok) ? h('a', { class: 'btn gold', href: '#/tutor/' + (r.topicId || '') }, '🤖 AI ustoz bilan maslahatlashish') : null,
         r.kind !== 'mistakes' && r.review.some((x) => !x.ok) ? h('a', { class: 'btn ghost', href: '#/results' }, 'Xatolar daftari') : null);
+    },
+    async tutor(topicId) {
+      setNav('tutor');
+      const tid = Number(topicId) || 0, key = tid || 'g';
+      const msgs = (chats[key] = chats[key] || []);
+      let info = { left: null, limit: 20, voice: false };
+      try { info = await A.tutorLeft(); } catch (e) { if (e.message === 'unauthorized') return; }
+      const canMic = !!(info.voice && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+      const list = h('div', { class: 'chat', role: 'log', 'aria-live': 'polite' });
+      const leftEl = h('span', { class: 'pill' });
+      const setLeft = (n) => { info.left = n; leftEl.textContent = n == null ? '' : `${n} ta savol qoldi`; };
+      const notice = (t) => { const el = h('div', { class: 'note', role: 'alert' }, t); list.append(el); setTimeout(() => el.remove(), 6000); el.scrollIntoView({ block: 'nearest' }); };
+      const plain = (t) => String(t).replace(/[*_#`]+/g, '').trim();
+
+      async function speak(text, btn) {
+        btn.disabled = true; btn.textContent = '⏳ Yuklanmoqda…';
+        try {
+          const url = URL.createObjectURL(await A.tts(text));
+          const au = new Audio(url); au.onended = () => URL.revokeObjectURL(url);
+          await au.play(); btn.textContent = '🔊 Qayta tinglash';
+        } catch (e) { btn.textContent = '🔊 Tinglash'; if (e.message !== 'unauthorized') notice(errText(e)); }
+        btn.disabled = false;
+      }
+      function bubble(role, text) {
+        const el = h('div', { class: 'msg ' + (role === 'user' ? 'me' : 'ai') }, plain(text));
+        if (role !== 'user' && info.voice && text !== '…') el.append(h('button', { class: 'spk', onclick: (e) => speak(text, e.currentTarget) }, '🔊 Tinglash'));
+        list.append(el); el.scrollIntoView({ block: 'nearest' });
+        return el;
+      }
+      if (!msgs.length) msgs.push({ role: 'model', local: true, text: tid ? "Salom! Men AI ustozman. Shu mavzuda nima qiyin tuyuldi? Qaysi joyini tushunmadingiz?" : "Salom! Men AI ustozman. Qaysi fan yoki mavzuda qiynalyapsiz? Savolingizni yozing." });
+      msgs.forEach((m) => bubble(m.role, m.text));
+
+      const input = h('textarea', { rows: 1, maxlength: 1000, placeholder: 'Savolingizni yozing…', 'aria-label': 'Savol' });
+      let busy = false;
+      const sendBtn = h('button', { class: 'btn', 'aria-label': 'Yuborish', onclick: () => send(input.value) }, '➤');
+      async function send(text) {
+        text = String(text).trim();
+        if (!text || busy) return;
+        if (chips) chips.remove();
+        busy = true; sendBtn.disabled = true; input.value = '';
+        const hist = msgs.filter((m) => !m.local).slice(-6).map((m) => ({ role: m.role, text: m.text }));
+        msgs.push({ role: 'user', text }); bubble('user', text);
+        const wait = bubble('model', '…');
+        try {
+          const r = await A.tutor(text, tid, hist);
+          msgs.push({ role: 'model', text: r.reply }); wait.remove(); bubble('model', r.reply); setLeft(r.left);
+        } catch (e) {
+          msgs.pop(); wait.remove();
+          if (e.message === 'unauthorized') return;
+          input.value = text; notice(errText(e));
+          if (e.message === 'daily_limit') setLeft(0);
+        }
+        busy = false; sendBtn.disabled = false; input.focus();
+      }
+
+      let rec = null, timer = null;
+      const micBtn = canMic ? h('button', { class: 'btn ghost', 'aria-label': 'Gapirib yozish', onclick: async () => {
+        if (rec) { rec.stop(); return; }
+        let stream;
+        try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return notice('Mikrofonga ruxsat berilmadi.'); }
+        const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
+        const chunks = [];
+        rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+        rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+        rec.onstop = async () => {
+          clearTimeout(timer); stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(chunks, { type: (rec && rec.mimeType) || mime || 'audio/webm' });
+          rec = null; micBtn.classList.remove('rec'); micBtn.textContent = '🎤';
+          if (blob.size < 1500) return notice('Ovoz juda qisqa. Qayta urinib ko\'ring.');
+          micBtn.disabled = true; micBtn.textContent = '⏳';
+          try { const r = await A.stt(blob); input.value = (input.value + ' ' + r.text).trim(); input.focus(); }
+          catch (e) { if (e.message !== 'unauthorized') notice(errText(e)); }
+          micBtn.disabled = false; micBtn.textContent = '🎤';
+        };
+        rec.start(); micBtn.classList.add('rec'); micBtn.textContent = '⏹';
+        timer = setTimeout(() => { if (rec) rec.stop(); }, 45000);
+      } }, '🎤') : null;
+
+      let chips = !msgs.some((m) => !m.local) ? h('div', { class: 'chips' }, (tid
+        ? ['Bu mavzuni sodda tushuntir', 'Xatolarimni tushuntirib ber', 'Meni sinab ko\'r']
+        : ['Tarixdan yordam kerak', 'Matematikada qiynalyapman', 'Qanday yaxshi o\'qiyman?']).map((t) => h('button', { onclick: (e) => { e.currentTarget.parentNode.remove(); send(t); } }, t))) : null;
+      setLeft(info.left);
+      show(h('div', { class: 'row' }, h('div', { class: 'row', style: 'justify-content:flex-start' }, tid ? h('a', { class: 'pill', href: '#/results', 'aria-label': 'Orqaga' }, '←') : null, h('h1', null, '🤖 AI ustoz')), leftEl),
+        A.demo && h('div', { class: 'note' }, 'Demo rejim: javoblar namunaviy.'),
+        list, chips,
+        h('div', { class: 'composer' }, micBtn, input, sendBtn),
+        h('p', { class: 'mu' }, "AI xato qilishi mumkin: muhim sana va faktlarni darslikdan tekshiring. Ism, telefon kabi shaxsiy ma'lumot yozmang."));
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(input.value); } });
     },
     async teacher() {
       if (!isTeacher()) return route('#/');
