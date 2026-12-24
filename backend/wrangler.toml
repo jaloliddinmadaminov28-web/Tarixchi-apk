@@ -1,4 +1,4 @@
-name = "tarixchi2-api"
+name = "tarixchi-apk"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
