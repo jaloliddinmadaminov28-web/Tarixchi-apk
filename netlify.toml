@@ -1,0 +1,4 @@
+# Saytni `web/` papkasidan chiqaradi (build yo'q). Netlify panelidagi sozlamadan ustun turadi.
+[build]
+  publish = "web"
+  command = ""

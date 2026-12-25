@@ -1,0 +1,4 @@
+# Agar Netlify'da Base directory = web qilingan bo'lsa, shu fayl o'qiladi.
+[build]
+  publish = "."
+  command = ""
