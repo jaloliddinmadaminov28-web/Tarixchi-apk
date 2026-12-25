@@ -41,4 +41,4 @@ Test: to'g'ri javob +5 (mavzu/kuniga dastlabki 3 urinish), xatolar daftari +2. P
 - AI ustoz va ovoz haqiqiy kalitlar bilan hali sinalmagan; ovozning o'zbek tilidagi sifatini tinglab baholang.
 
 ## Testlar
-`cd backend && npm test` (27 ta), `node --test web/test` (6 ta).
+`cd backend && npm test` (27 ta), `cd web && npm test` (6 ta).
