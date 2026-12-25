@@ -17,8 +17,19 @@
   let tutorUsed = 0; let duelSeq = 10; const duelList = []; const duelOpen = [{ id: 7, creator: 'Dilnoza R.', topic: 'Amir Temur davri', subject: "O'zbekiston tarixi", stake: 10 }, { id: 8, creator: 'Jasur T.', topic: 'Qadimgi davlatlar', subject: "O'zbekiston tarixi", stake: 0 }];
   const duelView = (d) => ({ id: d.id, topic: d.topic, subject: d.subject, stake: d.stake, status: d.status, total: 5, opponent: d.opponent, can_play: !d.done, started: d.started, mine: { done: d.done, score: d.score, ms: d.ms },
     theirs: { done: true, score: d.done ? d.oppScore : null, ms: d.done ? 31000 : null }, result: d.result, prize: d.stake ? 2 * d.stake - 1 : 0, expires_at: Date.now() + 20 * 3600000 }); const best = {}; const keyed = new Set(); const earnedTx = () => tx.filter((x) => x.amount > 0 && (x.reason === 'test' || x.reason === 'xatolar')).reduce((s, x) => s + x.amount, 0); const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
+  const demoUsers = [{ id: 1, name: 'Dilnoza Rahimova', username: 'dilnoza.rahimova', role: 'student', grade: 7, active: 1, last_active: '2026-12-24', has_password: 1 }, { id: 2, name: 'Jasur Toshmatov', username: 'jasur.toshmatov', role: 'student', grade: 7, active: 0, last_active: null, has_password: 1 }, { id: 3, name: 'Malika Ustoz', username: 'malika', role: 'teacher', grade: null, active: 1, last_active: '2026-12-25', has_password: 1 }];
+  const rpw = () => Math.random().toString(36).slice(2, 10).replace(/[01lio]/g, 'x');
+  const slug = (n) => n.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).join('.') || 'user';
+  const demoAdd = (name, role, grade) => { const u = { id: demoUsers.length + 10, name, username: slug(name) + (demoUsers.length + 10), role: role || 'student', grade: grade || null, active: 1, last_active: null, has_password: 1 }; demoUsers.unshift(u); return { ...u, password: rpw() }; };
   window.MockApi = {
-    me: () => delay({ id: 0, name: 'Sardor', role: (function () { try { return localStorage.getItem('demoRole') || 'teacher'; } catch (e) { return 'teacher'; } })(), dinor, streak: 3 }),
+    me: () => delay({ id: 0, name: 'Sardor', username: 'sardor', role: (function () { try { return localStorage.getItem('demoRole') || 'teacher'; } catch (e) { return 'teacher'; } })(), dinor, streak: 3 }),
+    logout: () => Promise.resolve(),
+    changePassword: (old, next) => delay({ ok: true }),
+    adminUsers: () => delay(demoUsers.map((u) => ({ ...u }))),
+    adminCreate: (d) => delay(demoAdd(d.name, d.role, d.grade)),
+    adminBulk: (names, grade) => delay(names.map((n) => demoAdd(n, 'student', grade))),
+    adminUpdate: (id, d) => { const u = demoUsers.find((x) => x.id === id); Object.assign(u, d.active !== undefined ? { ...d, active: d.active ? 1 : 0 } : d); return delay({ ...u }); },
+    adminPassword: (id) => delay({ id, username: demoUsers.find((x) => x.id === id).username, password: rpw() }),
     subjects: () => delay(subjects),
     topics: (slug) => {
       let prevOk = true;

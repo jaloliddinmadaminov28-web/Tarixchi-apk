@@ -23,12 +23,15 @@
     taken: "Bu chaqiriqni boshqa o'yinchi qabul qildi", not_invited: 'Bu chaqiriq boshqa o\'yinchi uchun', too_many_open: "Ochiq chaqiriqlar 3 tadan oshmasin", not_enough_questions: "Bu mavzuda savol yetarli emas", cannot_play: "Bu bellashuvda hozir o'ynab bo'lmaydi", students_only: "Bellashuv faqat o'quvchilar uchun",
     daily_limit: "Bugungi limit tugadi. Ertaga davom etamiz!", tutor_unavailable: 'AI ustoz hozircha ishlamayapti.', tutor_failed: "AI ustoz javob bera olmadi. Birozdan keyin urinib ko'ring.",
     voice_unavailable: 'Ovozli rejim hali yoqilmagan.', voice_failed: 'Ovoz ishlamadi. Qayta urinib ko\'ring.', no_speech: 'Ovoz eshitilmadi. Yana gapirib ko\'ring.', audio_too_long: 'Yozuv juda uzun. Qisqaroq gapiring.',
+    bad_credentials: "Login yoki parol noto'g'ri.", too_many: "Juda ko'p urinish. 15 daqiqadan keyin qayta urining.", disabled: "Hisobingiz bloklangan. Administratorga murojaat qiling.",
+    wrong_password: "Joriy parol noto'g'ri.", weak_password: "Parol kamida 6 belgi bo'lsin.", username_taken: 'Bu login band.', bad_username: "Login: 3–24 belgi, faqat kichik lotin harf, raqam, nuqta, chiziq.", cannot_change_self: "O'zingizning rolingiz yoki holatingizni o'zgartira olmaysiz.",
     bad_amount: "Miqdor 1 dan 1000 gacha butun son bo'lishi kerak", already_unlocked: 'Bu mavzu allaqachon ochiq', locked: 'Mavzu qulflangan' };
   const errText = (e) => ERR[e.message] || 'Xatolik yuz berdi. Qayta urinib ko\'ring.';
   const reasonText = (r) => r === 'test' ? 'Test uchun' : r === 'xatolar' ? 'Xatolar ustida ishlash' : r === 'passkey' ? 'Pass Key' : r === 'fee' ? 'Komissiya'
     : r.startsWith('send:') ? 'Yuborildi: ' + r.slice(5) : r.startsWith('recv:') ? 'Qabul qilindi: ' + r.slice(5) : r;
   const KEY_PRICE = 75;
   let last = null; // oxirgi test natijasi
+  let pendingCreds = null; // admin ro'yxati qayta chizilgach ko'rsatiladigan login/parollar
   const chats = {}; // AI ustoz suhbatlari (mavzu bo'yicha, xotirada)
 
   let me = null; // joriy foydalanuvchi (rol uchun)
@@ -40,6 +43,7 @@
     if (!isTeacher()) items.push(['#/duels', 'Bellashuv', 'duels']);
     items.push(['#/tutor', 'AI ustoz', 'tutor'], ['#/results', 'Natijalar', 'results']);
     if (isTeacher()) items.push(['#/teacher', 'Ustoz', 'teacher']);
+    if (me && me.role === 'admin') items.push(['#/admin', 'Admin', 'admin']);
     $nav.replaceChildren(...items.map(([href, label, key]) => h('a', { href, 'aria-current': key === active ? 'page' : false }, label)));
   }
   function theme() { return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
@@ -77,7 +81,7 @@
       const first = subjects.find((s) => s.active);
       show(
         h('div', { class: 'row' }, h('div', null, h('div', { class: 'mu' }, 'Assalomu alaykum,'), h('h1', null, me.name)),
-          h('div', { class: 'row', style: 'gap:8px' }, themeBtn(), h('a', { class: 'pill', href: '#/wallet', 'aria-label': 'Hamyon, balans ' + me.dinor }, '🪙 ' + me.dinor))),
+          h('div', { class: 'row', style: 'gap:8px' }, themeBtn(), h('a', { class: 'pill', href: '#/profile', 'aria-label': 'Profil' }, '👤'), h('a', { class: 'pill', href: '#/wallet', 'aria-label': 'Hamyon, balans ' + me.dinor }, '🪙 ' + me.dinor))),
         A.demo && h('div', { class: 'note' }, 'Demo rejim: ma\'lumotlar namunaviy.'),
         isTeacher() ? null : h('a', { class: 'card', href: '#/duels' }, h('span', { class: 'ico' }, '⚔️'), h('span', { class: 'grow' }, h('b', null, 'Bellashuv'), h('div', { class: 'mu' }, 'Do\'st bilan bilim poygasi, stavka bilan'))),
         h('section', { class: 'hero' }, h('span', { class: 'mu', style: 'color:#fff;opacity:.8' }, 'BUGUNGI REJA'),
@@ -441,13 +445,105 @@
         h('p', { class: 'mu' }, "Reyting topilgan dinor bo'yicha tuziladi. Sarflash o'rningizni tushirmaydi."));
     },
     login() {
-      setNav(null);
-      const w = h('div', { id: 'tg' });
-      show(h('h1', null, 'Tarixchi 2.0'), h('p', { class: 'mu' }, 'Davom etish uchun Telegram orqali kiring.'), w);
-      window.onTelegramAuth = async (u) => { try { await A.login(u); location.hash = '#/'; } catch (e) { w.textContent = 'Kirishda xatolik.'; } };
-      const s = document.createElement('script'); s.async = true; s.src = 'https://telegram.org/js/telegram-widget.js?22';
-      s.setAttribute('data-telegram-login', window.CONFIG.BOT_USERNAME); s.setAttribute('data-size', 'large');
-      s.setAttribute('data-onauth', 'onTelegramAuth(user)'); s.setAttribute('data-request-access', 'write'); w.append(s);
+      setNav(null); me = null;
+      const field = (label, el) => h('label', { style: 'display:flex;flex-direction:column;gap:4px;font-weight:600' }, label, el);
+      const err = h('p', { role: 'alert', style: 'color:var(--bad);margin:0;min-height:20px' });
+      const u = h('input', { class: 'opt', name: 'username', autocomplete: 'username', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', maxlength: '40', required: true });
+      const p = h('input', { class: 'opt', name: 'password', type: 'password', autocomplete: 'current-password', maxlength: '200', required: true });
+      const btn = h('button', { class: 'btn', type: 'submit' }, 'Kirish');
+      const form = h('form', { style: 'display:flex;flex-direction:column;gap:12px', onsubmit: async (e) => {
+        e.preventDefault(); err.textContent = ''; btn.disabled = true;
+        try { await A.login(u.value.trim(), p.value); me = null; location.hash = '#/'; }
+        catch (x) { err.textContent = errText(x); btn.disabled = false; p.value = ''; p.focus(); }
+      } }, field('Login', u), field('Parol', p), err, btn);
+      show(h('h1', null, 'Tarixchi 2.0'), h('p', { class: 'mu' }, "Login va parolni o'qituvchingiz yoki administrator beradi."), form);
+      u.focus();
+    },
+    async profile() {
+      setNav('home'); loading();
+      me = await A.me(); setNav('home');
+      const field = (label, el) => h('label', { style: 'display:flex;flex-direction:column;gap:4px;font-weight:600' }, label, el);
+      const pw = (name, ac) => h('input', { class: 'opt', type: 'password', name, autocomplete: ac, maxlength: '72', required: true });
+      const old = pw('old', 'current-password'), n1 = pw('n1', 'new-password'), n2 = pw('n2', 'new-password');
+      const msg = h('p', { role: 'status', style: 'margin:0;min-height:20px' });
+      const form = h('form', { style: 'display:flex;flex-direction:column;gap:12px', onsubmit: async (e) => {
+        e.preventDefault(); msg.style.color = 'var(--bad)'; msg.textContent = '';
+        if (n1.value !== n2.value) { msg.textContent = 'Yangi parollar bir xil emas.'; return; }
+        try { await A.changePassword(old.value, n1.value); msg.style.color = 'var(--ok)'; msg.textContent = "Parol almashtirildi."; form.reset(); }
+        catch (x) { msg.textContent = errText(x); }
+      } }, h('h2', { style: 'margin:0' }, 'Parolni almashtirish'), field('Joriy parol', old), field('Yangi parol (kamida 6 belgi)', n1), field('Yangi parolni takrorlang', n2), msg, h('button', { class: 'btn', type: 'submit' }, 'Saqlash'));
+      show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Profil')),
+        h('div', { class: 'card' }, h('span', { class: 'ico' }, '👤'), h('span', { class: 'grow' }, h('b', null, me.name), h('div', { class: 'mu' }, 'Login: ' + (me.username || '—')))),
+        form,
+        h('button', { class: 'btn ghost', onclick: async () => { await A.logout(); me = null; location.hash = '#/login'; } }, 'Chiqish'));
+    },
+    async admin() {
+      if (!me || me.role !== 'admin') return route('#/');
+      setNav('admin'); loading();
+      const users = await A.adminUsers();
+      const ROLE = { student: "O'quvchi", teacher: 'Ustoz', admin: 'Admin' };
+      const field = (label, el) => h('label', { style: 'display:flex;flex-direction:column;gap:4px;font-weight:600' }, label, el);
+      const gradeSel = () => h('select', { class: 'opt' }, h('option', { value: '' }, 'Sinf: —'), Array.from({ length: 11 }, (_, i) => h('option', { value: i + 1 }, `${i + 1}-sinf`)));
+      const msg = h('p', { role: 'status', style: 'margin:0;color:var(--bad)' });
+      const creds = h('div');
+      const csvCell = (v) => { let t = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
+      const showCreds = (rows) => {
+        const text = rows.map((r) => `${r.name} — login: ${r.username} — parol: ${r.password}`).join('\n');
+        creds.replaceChildren(h('div', { class: 'note', style: 'display:flex;flex-direction:column;gap:8px' },
+          h('b', null, `Login va parollar (${rows.length} ta) — faqat hozir ko'rinadi!`),
+          h('p', { style: 'margin:0;font-size:13px' }, "Saqlab oling va foydalanuvchilarga bering. Keyin parolni ko'rib bo'lmaydi, faqat yangisini berish mumkin."),
+          h('pre', { style: 'margin:0;white-space:pre-wrap;word-break:break-word;font-size:14px;user-select:all' }, text),
+          h('div', { class: 'row', style: 'justify-content:flex-start;gap:8px' },
+            h('button', { class: 'btn', onclick: async (e) => { try { await navigator.clipboard.writeText(text); e.target.textContent = 'Nusxalandi ✓'; } catch (x) { e.target.textContent = "Nusxalab bo'lmadi: matnni belgilang"; } } }, 'Nusxalash'),
+            h('button', { class: 'btn ghost', onclick: () => {
+              const csv = '\ufeff' + ['Ism,Login,Parol', ...rows.map((r) => [r.name, r.username, r.password].map(csvCell).join(','))].join('\r\n');
+              const a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: 'foydalanuvchilar.csv' });
+              document.body.append(a); a.click(); a.remove();
+            } }, 'CSV yuklab olish'))));
+        creds.scrollIntoView({ block: 'start' });
+      };
+      // bitta foydalanuvchi
+      const nm = h('input', { class: 'opt', maxlength: '80', placeholder: 'Ism familiya', required: true });
+      const roleSel = h('select', { class: 'opt' }, Object.entries(ROLE).map(([v, l]) => h('option', { value: v }, l)));
+      const g1 = gradeSel();
+      const one = h('form', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:10px', onsubmit: async (e) => {
+        e.preventDefault(); msg.textContent = '';
+        try { const r = await A.adminCreate({ name: nm.value.trim(), role: roleSel.value, grade: g1.value || null }); pendingCreds = [r]; await screens.admin(); }
+        catch (x) { msg.textContent = errText(x); }
+      } }, h('b', null, '➕ Yangi foydalanuvchi'), nm, h('div', { class: 'row', style: 'gap:8px' }, roleSel, g1), h('button', { class: 'btn', type: 'submit' }, 'Yaratish va parol berish'));
+      // ro'yxat bo'yicha
+      const ta = h('textarea', { class: 'opt', rows: '5', placeholder: "Har qatorga bitta ism:\nAli Valiyev\nGulnora Karimova", style: 'resize:vertical' });
+      const g2 = gradeSel();
+      const bulkBtn = h('button', { class: 'btn', type: 'submit' }, "Hammasini yaratish");
+      const bulk = h('form', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:10px', onsubmit: async (e) => {
+        e.preventDefault(); msg.textContent = '';
+        const names = [...new Set(ta.value.split('\n').map((x) => x.trim()).filter(Boolean))];
+        if (!names.length) return;
+        if (names.length > 300) { msg.textContent = "Bir vaqtda 300 tagacha."; return; }
+        bulkBtn.disabled = true; const done = [];
+        try {
+          for (let i = 0; i < names.length; i += 10) { bulkBtn.textContent = `Yaratilmoqda… ${done.length}/${names.length}`; done.push(...await A.adminBulk(names.slice(i, i + 10), g2.value || null)); }
+          pendingCreds = done; await screens.admin();
+        } catch (x) { msg.textContent = errText(x) + (done.length ? ` (${done.length} ta yaratildi)` : ''); if (done.length) { pendingCreds = done; await screens.admin(); } else { bulkBtn.disabled = false; bulkBtn.textContent = 'Hammasini yaratish'; } }
+      } }, h('b', null, "👥 Sinf ro'yxati bo'yicha"), ta, g2, bulkBtn);
+      // ro'yxat
+      const q = h('input', { class: 'opt', type: 'search', placeholder: 'Ism yoki login bo\'yicha qidirish', 'aria-label': 'Qidirish' });
+      const list = h('div', { style: 'display:flex;flex-direction:column;gap:8px' });
+      const act = async (fn) => { msg.textContent = ''; try { await fn(); } catch (x) { msg.textContent = errText(x); } };
+      const row = (u) => {
+        const self = u.id === me.id;
+        const roleS = h('select', { class: 'opt', style: 'min-height:38px;padding:6px;width:auto;flex:none', 'aria-label': 'Rol', disabled: self, onchange: (e) => act(async () => { await A.adminUpdate(u.id, { role: e.target.value }); u.role = e.target.value; }) },
+          Object.entries(ROLE).map(([v, l]) => h('option', { value: v, selected: v === u.role }, l)));
+        return h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px' + (u.active ? '' : ';opacity:.6') },
+          h('div', { class: 'row' }, h('span', { class: 'grow' }, h('b', null, u.name), h('div', { class: 'mu' }, `${u.username || 'logini yo\'q'}${u.grade ? ' · ' + u.grade + '-sinf' : ''}${u.active ? '' : ' · bloklangan'}`)), roleS),
+          h('div', { class: 'row', style: 'justify-content:flex-start;gap:8px' },
+            h('button', { class: 'btn ghost', style: 'min-height:38px', onclick: () => act(async () => { if (!confirm(`${u.name} uchun yangi parol berilsinmi? Eski parol ishlamay qoladi.`)) return; const r = await A.adminPassword(u.id); showCreds([{ name: u.name, username: r.username, password: r.password }]); }) }, '🔑 Yangi parol'),
+            self ? null : h('button', { class: 'btn ghost', style: 'min-height:38px', onclick: () => act(async () => { await A.adminUpdate(u.id, { active: !u.active }); await screens.admin(); }) }, u.active ? '⛔ Bloklash' : '✅ Faollashtirish')));
+      };
+      const draw = () => { const t = q.value.trim().toLowerCase(); list.replaceChildren(...users.filter((u) => !t || u.name.toLowerCase().includes(t) || (u.username || '').includes(t)).slice(0, 200).map(row), users.length ? '' : h('p', { class: 'mu' }, "Hali foydalanuvchi yo'q.")); };
+      q.addEventListener('input', draw); draw();
+      show(h('div', { class: 'row' }, h('h1', null, 'Foydalanuvchilar'), h('span', { class: 'mu' }, users.length + ' ta')), msg, creds, one, bulk, q, list);
+      if (pendingCreds) { showCreds(pendingCreds); pendingCreds = null; }
     },
   };
   screens['duel-new'] = screens.duelnew;

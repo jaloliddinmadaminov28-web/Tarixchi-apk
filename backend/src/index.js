@@ -27,12 +27,104 @@ async function verifyTelegram(data, botToken) {
   return sig === hash;
 }
 
+
+// ---------- Login + parol ----------
+const PW_ALPHA = 'abcdefghjkmnpqrstuvwxyz23456789'; // 0/o, 1/l/i kabi adashtiradigan belgilarsiz
+const genPassword = (n = 8) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => PW_ALPHA[b % PW_ALPHA.length]).join('');
+const pwIter = (env) => Math.min(Math.max(Number(env.PBKDF2_ITER) || 10000, 1000), 100000);
+async function pbkdf2(pw, salt, iter) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256));
+}
+async function hashPw(env, pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iter = pwIter(env);
+  return `p1$${iter}$${hex(salt)}$${await pbkdf2(pw, salt, iter)}`;
+}
+const unhex = (h2) => new Uint8Array((h2.match(/../g) || []).map((x) => parseInt(x, 16)));
+function same(a, b) { // vaqtga bog'liq bo'lmagan taqqoslash
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+async function verifyPw(stored, pw) {
+  const p = String(stored || '').split('$');
+  if (p.length !== 4 || p[0] !== 'p1' || !/^[a-f0-9]{32}$/.test(p[2])) return false;
+  return same(await pbkdf2(pw, unhex(p[2]), Number(p[1])), p[3]);
+}
+const LOGIN_WIN = 15 * 60 * 1000;
+async function isLocked(env, k, max) {
+  const r = await env.DB.prepare('SELECT n, start_ms FROM login_fails WHERE k = ?').bind(k).first();
+  return !!r && Date.now() - r.start_ms < LOGIN_WIN && r.n >= max;
+}
+async function addFail(env, k) {
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO login_fails (k, n, start_ms) VALUES (?, 1, ?)
+     ON CONFLICT(k) DO UPDATE SET n = CASE WHEN ? - start_ms > ? THEN 1 ELSE n + 1 END,
+                                  start_ms = CASE WHEN ? - start_ms > ? THEN ? ELSE start_ms END`
+  ).bind(k, now, now, LOGIN_WIN, now, LOGIN_WIN, now).run();
+}
+async function newSession(env, user) {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, datetime('now','+30 days'))`).bind(await sha256(token), user.id).run();
+  return { token, user: { id: user.id, name: user.name, role: user.role, dinor: user.dinor } };
+}
+const validUsername = (u) => typeof u === 'string' && /^[a-z0-9._-]{3,24}$/.test(u);
+const validPassword = (p) => typeof p === 'string' && p.length >= 6 && p.length <= 72;
+function slugUser(name) {
+  const w = String(name).toLowerCase().replace(/[ʻʼ'‘’`´]/g, '').split(/\s+/).map((x) => x.replace(/[^a-z0-9]/g, '')).filter(Boolean);
+  let u = w.slice(0, 2).join('.').slice(0, 20);
+  return u.length >= 3 ? u : 'user';
+}
+async function freeUsername(env, base) {
+  for (let i = 0; i < 30; i++) {
+    const cand = i === 0 && base !== 'user' ? base : `${base}${10 + (crypto.getRandomValues(new Uint8Array(1))[0] % 90)}${i > 10 ? i : ''}`.slice(0, 24);
+    if (!(await env.DB.prepare('SELECT 1 FROM users WHERE username = ?').bind(cand).first())) return cand;
+  }
+  throw new Error('username_failed');
+}
+async function createUser(env, { name, username, role, grade, password }) {
+  const uname = username || await freeUsername(env, slugUser(name));
+  const pw = password || genPassword();
+  const r = await env.DB.prepare('INSERT INTO users (name, username, pass_hash, role, grade) VALUES (?, ?, ?, ?, ?)')
+    .bind(name, uname, await hashPw(env, pw), role, grade).run();
+  return { id: r.meta.last_row_id, name, username: uname, role, grade, password: pw };
+}
+async function loginPassword(env, req, d) {
+  const username = typeof d.username === 'string' ? d.username.trim().toLowerCase() : '';
+  const password = typeof d.password === 'string' ? d.password : '';
+  if (!username || !password || username.length > 40 || password.length > 200) return { status: 400, error: 'bad_credentials' };
+  const ip = req.headers.get('CF-Connecting-IP') || 'x';
+  const ku = 'u:' + username, ki = 'i:' + ip;
+  if ((await isLocked(env, ku, 8)) || (await isLocked(env, ki, 40))) return { status: 429, error: 'too_many' };
+  let u = await env.DB.prepare('SELECT id, name, role, dinor, pass_hash, active FROM users WHERE username = ?').bind(username).first();
+  let ok = false;
+  if (u) ok = !!u.pass_hash && (await verifyPw(u.pass_hash, password));
+  else {
+    // birinchi admin: ADMIN_PASSWORD (Cloudflare secret) bilan, faqat shu nom hali yo'q bo'lsa
+    const an = String(env.ADMIN_USERNAME || 'admin').toLowerCase();
+    if (env.ADMIN_PASSWORD && username === an && same(await sha256(password), await sha256(String(env.ADMIN_PASSWORD)))) {
+      await env.DB.prepare(`INSERT OR IGNORE INTO users (name, username, pass_hash, role) VALUES ('Admin', ?, ?, 'admin')`).bind(username, await hashPw(env, password)).run();
+      u = await env.DB.prepare('SELECT id, name, role, dinor, pass_hash, active FROM users WHERE username = ?').bind(username).first();
+      ok = !!u;
+    } else await pbkdf2(password, new Uint8Array(16), pwIter(env)); // vaqt bo'yicha farq bo'lmasin
+  }
+  if (!ok || !u.active) {
+    await addFail(env, ku); await addFail(env, ki);
+    return { status: 400, error: ok ? 'disabled' : 'bad_credentials' };
+  }
+  await env.DB.prepare('DELETE FROM login_fails WHERE k = ?').bind(ku).run();
+  if (Math.random() < 0.05) await env.DB.prepare('DELETE FROM login_fails WHERE start_ms < ?').bind(Date.now() - 3600000).run();
+  return { status: 200, ...(await newSession(env, u)) };
+}
+
 async function authUser(req, env) {
   const m = (req.headers.get('Authorization') || '').match(/^Bearer (.+)$/);
   if (!m) return null;
   const th = await sha256(m[1]);
   return env.DB.prepare(
-    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > datetime('now')`
+    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > datetime('now') AND u.active = 1`
   ).bind(th).first();
 }
 // Javoblarni tozalash: takrorlar olib tashlanadi, 1..50 ta, butun sonlar bo'lishi shart
@@ -425,7 +517,13 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/, '') || '/';
     try {
+      if (path === '/auth/login' && req.method === 'POST') {
+        const out = await loginPassword(env, req, await req.json());
+        if (out.status !== 200) return json({ error: out.error }, out.status, h);
+        return json({ token: out.token, user: out.user }, 200, h);
+      }
       if (path === '/auth/telegram' && req.method === 'POST') {
+        if (env.TG_LOGIN !== '1') return json({ error: 'disabled' }, 403, h); // hozircha o'chiq: foydalanuvchilarni admin yaratadi
         const d = await req.json();
         if (!env.BOT_TOKEN || !(await verifyTelegram(d, env.BOT_TOKEN))) return json({ error: 'auth_failed' }, 401, h);
         const tg = String(d.id);
@@ -445,7 +543,24 @@ export default {
       const user = await authUser(req, env);
       if (!user) return json({ error: 'unauthorized' }, 401, h);
 
-      if (path === '/me') return json({ id: user.id, name: user.name, role: user.role, dinor: user.dinor, streak: user.streak }, 200, h);
+      if (path === '/me') return json({ id: user.id, name: user.name, username: user.username, role: user.role, dinor: user.dinor, streak: user.streak }, 200, h);
+
+      if (path === '/auth/logout' && req.method === 'POST') {
+        await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256((req.headers.get('Authorization') || '').slice(7))).run();
+        return json({ ok: true }, 200, h);
+      }
+
+      if (path === '/me/password' && req.method === 'POST') {
+        const { old, next } = await req.json();
+        if (!validPassword(next)) return json({ error: 'weak_password' }, 400, h);
+        if (!user.pass_hash || !(await verifyPw(user.pass_hash, String(old || '')))) return json({ error: 'wrong_password' }, 400, h);
+        const cur = await sha256((req.headers.get('Authorization') || '').slice(7));
+        await env.DB.batch([
+          env.DB.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').bind(await hashPw(env, next), user.id),
+          env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').bind(user.id, cur),
+        ]);
+        return json({ ok: true }, 200, h);
+      }
 
       if (path === '/tutor' && req.method === 'POST') {
         const out = await tutorReply(env, await req.json(), user);
@@ -752,6 +867,74 @@ export default {
             .bind(topic.id, String(q.text).trim().slice(0, 1000), JSON.stringify(q.options.map((o) => String(o).trim().slice(0, 300))), q.correct,
               q.explanation ? String(q.explanation).trim().slice(0, 2000) : null, user.id)));
         return json({ added: fresh.length, skipped: questions.length - fresh.length }, 200, h);
+      }
+
+
+      // ---------- Admin: foydalanuvchilar ----------
+      if (path.startsWith('/admin/users')) {
+        if (user.role !== 'admin') return json({ error: 'forbidden' }, 403, h);
+        if (path === '/admin/users' && req.method === 'GET') {
+          const { results } = await env.DB.prepare(
+            `SELECT id, name, username, role, grade, active, last_active, (pass_hash IS NOT NULL) AS has_password FROM users ORDER BY id DESC LIMIT 1000`
+          ).all();
+          return json(results, 200, h);
+        }
+        if (path === '/admin/users' && req.method === 'POST') {
+          const d = await req.json();
+          const name = typeof d.name === 'string' ? d.name.trim().slice(0, 80) : '';
+          const role = d.role || 'student';
+          const grade = d.grade == null || d.grade === '' ? null : Number(d.grade);
+          const username = d.username ? String(d.username).trim().toLowerCase() : '';
+          if (!name || !['student', 'teacher', 'admin'].includes(role)) return json({ error: 'bad_request' }, 400, h);
+          if (grade != null && !(Number.isInteger(grade) && grade >= 1 && grade <= 11)) return json({ error: 'bad_request' }, 400, h);
+          if (username && !validUsername(username)) return json({ error: 'bad_username' }, 400, h);
+          if (d.password && !validPassword(d.password)) return json({ error: 'weak_password' }, 400, h);
+          try { return json(await createUser(env, { name, username, role, grade, password: d.password }), 200, h); }
+          catch (e) { return json({ error: /UNIQUE/i.test(String(e.message)) ? 'username_taken' : 'server_error' }, /UNIQUE/i.test(String(e.message)) ? 409 : 500, h); }
+        }
+        if (path === '/admin/users/bulk' && req.method === 'POST') {
+          const d = await req.json();
+          const names = Array.isArray(d.names) ? [...new Set(d.names.map((x) => String(x).trim().slice(0, 80)).filter(Boolean))] : [];
+          const role = d.role || 'student';
+          const grade = d.grade == null || d.grade === '' ? null : Number(d.grade);
+          if (!names.length || names.length > 20 || !['student', 'teacher'].includes(role)) return json({ error: 'bad_request' }, 400, h);
+          if (grade != null && !(Number.isInteger(grade) && grade >= 1 && grade <= 11)) return json({ error: 'bad_request' }, 400, h);
+          const out = [];
+          for (const name of names) out.push(await createUser(env, { name, username: '', role, grade }));
+          return json(out, 200, h);
+        }
+        const m2 = path.match(/^\/admin\/users\/(\d+)(?:\/(password))?$/);
+        if (m2 && req.method === 'POST') {
+          const id = Number(m2[1]);
+          const target = await env.DB.prepare('SELECT id, name, username, role FROM users WHERE id = ?').bind(id).first();
+          if (!target) return json({ error: 'user_not_found' }, 404, h);
+          const d = await req.json().catch(() => ({}));
+          if (m2[2]) {
+            if (d.password && !validPassword(d.password)) return json({ error: 'weak_password' }, 400, h);
+            const pw = d.password || genPassword();
+            if (!target.username) { // Telegram bilan kelgan eski foydalanuvchi: login ham beramiz
+              const un = await freeUsername(env, slugUser(target.name));
+              await env.DB.prepare('UPDATE users SET username = ? WHERE id = ? AND username IS NULL').bind(un, id).run();
+            }
+            await env.DB.batch([
+              env.DB.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').bind(await hashPw(env, pw), id),
+              env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
+            ]);
+            const u = await env.DB.prepare('SELECT username FROM users WHERE id = ?').bind(id).first();
+            return json({ id, username: u.username, password: pw }, 200, h);
+          }
+          if (id === user.id && (d.role !== undefined || d.active !== undefined)) return json({ error: 'cannot_change_self' }, 400, h);
+          const sets = [], vals = [];
+          if (d.role !== undefined) { if (!['student', 'teacher', 'admin'].includes(d.role)) return json({ error: 'bad_request' }, 400, h); sets.push('role = ?'); vals.push(d.role); }
+          if (d.active !== undefined) { sets.push('active = ?'); vals.push(d.active ? 1 : 0); }
+          if (d.name !== undefined) { const n = String(d.name).trim().slice(0, 80); if (!n) return json({ error: 'bad_request' }, 400, h); sets.push('name = ?'); vals.push(n); }
+          if (d.grade !== undefined) { const g = d.grade === null || d.grade === '' ? null : Number(d.grade); if (g != null && !(Number.isInteger(g) && g >= 1 && g <= 11)) return json({ error: 'bad_request' }, 400, h); sets.push('grade = ?'); vals.push(g); }
+          if (!sets.length) return json({ error: 'bad_request' }, 400, h);
+          await env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
+          if (d.active === false || d.active === 0) await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id).run();
+          return json(await env.DB.prepare('SELECT id, name, username, role, grade, active FROM users WHERE id = ?').bind(id).first(), 200, h);
+        }
+        return json({ error: 'not_found' }, 404, h);
       }
 
       if (path === '/admin/role' && req.method === 'POST') {

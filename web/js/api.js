@@ -12,7 +12,14 @@
   }
   window.Api = base ? {
     demo: false, store,
-    login: async (tg) => { const r = await call('/auth/telegram', { method: 'POST', body: JSON.stringify(tg) }); store.set('token', r.token); return r.user; },
+    login: async (username, password) => { const r = await call('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }); store.set('token', r.token); return r.user; },
+    logout: async () => { try { await call('/auth/logout', { method: 'POST' }); } catch (e) {} store.del('token'); },
+    changePassword: (old, next) => call('/me/password', { method: 'POST', body: JSON.stringify({ old, next }) }),
+    adminUsers: () => call('/admin/users'),
+    adminCreate: (d) => call('/admin/users', { method: 'POST', body: JSON.stringify(d) }),
+    adminBulk: (names, grade) => call('/admin/users/bulk', { method: 'POST', body: JSON.stringify({ names, grade: grade || null }) }),
+    adminUpdate: (id, d) => call(`/admin/users/${id}`, { method: 'POST', body: JSON.stringify(d) }),
+    adminPassword: (id) => call(`/admin/users/${id}/password`, { method: 'POST', body: '{}' }),
     me: () => call('/me'),
     subjects: () => call('/subjects'),
     topics: (slug) => call(`/subjects/${slug}/topics`),

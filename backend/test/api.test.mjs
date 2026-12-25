@@ -10,7 +10,7 @@ const sha = (s) => createHash('sha256').update(s).digest('hex');
 
 function setup() {
   const DB = makeDB(schema);
-  const env = { DB, BOT_TOKEN: '123:TEST', ADMIN_TG_ID: '999' };
+  const env = { DB, BOT_TOKEN: '123:TEST', ADMIN_TG_ID: '999', TG_LOGIN: '1', PBKDF2_ITER: '1000', ADMIN_PASSWORD: 'Sup3r-Secret' };
   const r = DB.raw;
   r.exec(`INSERT INTO subjects (slug,title) VALUES ('uz','Tarix');
           INSERT INTO topics (subject_id,title,sort) VALUES (1,'T1',1),(1,'T2',2);
@@ -562,4 +562,88 @@ test('bellashuv: bir vaqtda ikki kishi qo\'shilsa — faqat bittasi, pul ikki ma
   const res = await Promise.all([call('POST', `/duels/${id}/join`, 'tok3'), call('POST', `/duels/${id}/join`, 'tok4')]);
   assert.deepEqual(res.map((x) => x.status).sort(), [200, 409]);
   assert.equal(bal(3) + bal(4), 190); assert.equal(bal(1), 90);
+});
+
+test('parol bilan kirish: admin bootstrap, yaratish, bloklash, parol almashtirish', async () => {
+  const { env, call } = setup();
+  const noTg = { ...env, TG_LOGIN: undefined };
+  const d = { id: 5, first_name: 'X', auth_date: Math.floor(Date.now() / 1000) };
+  const res = await worker.fetch(new Request('https://x/auth/telegram', { method: 'POST', body: JSON.stringify({ ...d, hash: 'a' }) }), noTg);
+  assert.equal(res.status, 403); // Telegram orqali o'z-o'zini ro'yxatdan o'tkazish o'chiq
+
+  assert.equal((await call('POST', '/auth/login', null, { username: 'admin', password: 'yolgon' })).status, 400);
+  const a = await call('POST', '/auth/login', null, { username: 'Admin', password: 'Sup3r-Secret' });
+  assert.equal(a.status, 200);
+  assert.equal(a.body.user.role, 'admin');
+  const tokA = a.body.token;
+
+  // admin bo'lmaganlar yarata olmaydi
+  assert.equal((await call('POST', '/admin/users', 'tok2', { name: 'Zzz' })).status, 403);
+  assert.equal((await call('GET', '/admin/users', 'tok1')).status, 403);
+
+  const c = await call('POST', '/admin/users', tokA, { name: "Vali Karimov", role: 'student', grade: 7 });
+  assert.equal(c.status, 200);
+  assert.equal(c.body.username, 'vali.karimov');
+  assert.match(c.body.password, /^[a-z2-9]{8}$/);
+  const lg = await call('POST', '/auth/login', null, { username: 'vali.karimov', password: c.body.password });
+  assert.equal(lg.status, 200);
+  assert.equal(lg.body.user.role, 'student');
+  assert.equal((await call('GET', '/me', lg.body.token)).body.username, 'vali.karimov');
+
+  // takroriy username
+  assert.equal((await call('POST', '/admin/users', tokA, { name: 'Boshqa', username: 'vali.karimov' })).status, 409);
+  assert.equal((await call('POST', '/admin/users', tokA, { name: 'Boshqa', username: 'a b' })).status, 400);
+  // ism bir xil bo'lsa username raqam bilan farqlanadi
+  const c2 = await call('POST', '/admin/users', tokA, { name: 'Vali Karimov' });
+  assert.notEqual(c2.body.username, 'vali.karimov');
+  assert.match(c2.body.username, /^vali\.karimov\d+/);
+
+  // ommaviy
+  const b = await call('POST', '/admin/users/bulk', tokA, { names: ['Gulnora A', 'Gulnora A', "Oʻtkir B"], grade: 8 });
+  assert.equal(b.body.length, 2);
+  assert.equal((await call('POST', '/admin/users/bulk', tokA, { names: Array.from({ length: 21 }, (_, i) => 'N' + i) })).status, 400);
+
+  // o'z parolini almashtirish
+  assert.equal((await call('POST', '/me/password', lg.body.token, { old: 'x', next: 'yangi-parol' })).body.error, 'wrong_password');
+  assert.equal((await call('POST', '/me/password', lg.body.token, { old: c.body.password, next: '123' })).body.error, 'weak_password');
+  assert.equal((await call('POST', '/me/password', lg.body.token, { old: c.body.password, next: 'yangi-parol' })).status, 200);
+  assert.equal((await call('POST', '/auth/login', null, { username: 'vali.karimov', password: c.body.password })).status, 400);
+  assert.equal((await call('POST', '/auth/login', null, { username: 'vali.karimov', password: 'yangi-parol' })).status, 200);
+
+  const lo = await call('POST', '/auth/login', null, { username: 'vali.karimov', password: 'yangi-parol' });
+  assert.equal((await call('POST', '/auth/logout', lo.body.token)).status, 200);
+  assert.equal((await call('GET', '/me', lo.body.token)).status, 401);
+
+  // admin parolni tiklaydi: eski sessiyalar o'chadi
+  const rp = await call('POST', `/admin/users/${c.body.id}/password`, tokA, {});
+  assert.match(rp.body.password, /^[a-z2-9]{8}$/);
+  assert.equal((await call('GET', '/me', lg.body.token)).status, 401);
+  assert.equal((await call('POST', '/auth/login', null, { username: 'vali.karimov', password: rp.body.password })).status, 200);
+
+  // bloklash
+  const off = await call('POST', `/admin/users/${c.body.id}`, tokA, { active: false });
+  assert.equal(off.body.active, 0);
+  const bl = await call('POST', '/auth/login', null, { username: 'vali.karimov', password: rp.body.password });
+  assert.equal(bl.body.error, 'disabled');
+  await call('POST', `/admin/users/${c.body.id}`, tokA, { active: true, role: 'teacher' });
+  assert.equal((await call('POST', '/auth/login', null, { username: 'vali.karimov', password: rp.body.password })).body.user.role, 'teacher');
+  // o'zini bloklay olmaydi
+  assert.equal((await call('POST', `/admin/users/${a.body.user.id}`, tokA, { active: false })).status, 400);
+
+  // bootstrap: admin bor bo'lgach ADMIN_PASSWORD endi ishlamaydi, DB paroli hal qiladi
+  await call('POST', `/admin/users/${a.body.user.id}/password`, tokA, { password: 'yangi-admin-1' });
+  assert.equal((await call('POST', '/auth/login', null, { username: 'admin', password: 'Sup3r-Secret' })).status, 400);
+  assert.equal((await call('POST', '/auth/login', null, { username: 'admin', password: 'yangi-admin-1' })).status, 200);
+
+  const tokA2 = (await call('POST', '/auth/login', null, { username: 'admin', password: 'yangi-admin-1' })).body.token;
+  const list = await call('GET', '/admin/users', tokA2);
+  assert.ok(list.body.length >= 6);
+  assert.equal(JSON.stringify(list.body).includes('pass_hash'), false);
+});
+
+test('parol bilan kirish: ketma-ket xato urinishlar bloklanadi', async () => {
+  const { call } = setup();
+  for (let i = 0; i < 8; i++) assert.equal((await call('POST', '/auth/login', null, { username: 'ali', password: 'x' + i })).status, 400);
+  const r = await call('POST', '/auth/login', null, { username: 'ali', password: 'yana' });
+  assert.equal(r.status, 429);
 });
