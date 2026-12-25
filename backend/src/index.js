@@ -71,6 +71,16 @@ async function newSession(env, user) {
   return { token, user: { id: user.id, name: user.name, role: user.role, dinor: user.dinor } };
 }
 const ADMIN_TTL = 30 * 60 * 1000;
+function ytEmbed(u) {
+  try {
+    const x = new URL(u);
+    const host = x.hostname.replace(/^www\./, '').replace(/^m\./, '');
+    let id = null;
+    if (host === 'youtu.be') id = x.pathname.slice(1);
+    else if (host === 'youtube.com') id = x.searchParams.get('v') || (x.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{11})/) || [])[1];
+    return id && /^[\w-]{11}$/.test(id) ? `https://www.youtube-nocookie.com/embed/${id}` : null;
+  } catch (e) { return null; }
+}
 const validUsername = (u) => typeof u === 'string' && /^[a-z0-9._-]{3,24}$/.test(u);
 const validPassword = (p) => typeof p === 'string' && p.length >= 6 && p.length <= 72;
 function slugUser(name) {
@@ -169,7 +179,9 @@ const rank = { student: 1, teacher: 2, admin: 3 };
 // Mavzu ochiq: birinchi mavzu doim ochiq; keyingisi oldingisidan >= unlock_pct natija bo'lsa.
 async function topicsFor(env, user, subjectId) {
   const { results: topics } = await env.DB.prepare(
-    `SELECT t.id, t.title, t.sort, t.unlock_pct,
+    `SELECT t.id, t.title, t.sort, t.unlock_pct, t.minutes,
+            (SELECT COUNT(*) FROM questions q WHERE q.topic_id = t.id) AS qcount,
+            CASE WHEN t.image IS NULL THEN 0 ELSE LENGTH(t.image) END AS cover_v,
             (SELECT MAX(100.0 * a.score / a.total) FROM attempts a WHERE a.user_id = ? AND a.topic_id = t.id) AS best,
             EXISTS (SELECT 1 FROM topic_unlocks k WHERE k.user_id = ? AND k.topic_id = t.id AND k.charged = 1) AS keyed
      FROM topics t WHERE t.subject_id = ? ORDER BY t.sort, t.id`
@@ -178,7 +190,7 @@ async function topicsFor(env, user, subjectId) {
   return topics.map((t) => {
     const unlocked = prevOk || !!t.keyed;
     prevOk = (t.best ?? 0) >= t.unlock_pct;
-    return { id: t.id, title: t.title, best: t.best === null ? null : Math.round(t.best), unlocked, keyed: !!t.keyed };
+    return { id: t.id, title: t.title, best: t.best === null ? null : Math.round(t.best), unlocked, keyed: !!t.keyed, minutes: t.minutes, qcount: t.qcount, hasQuestions: t.qcount > 0, cover: t.cover_v || null };
   });
 }
 
@@ -518,6 +530,14 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/, '') || '/';
     try {
+      const cv = path.match(/^\/topics\/(\d+)\/cover$/);
+      if (cv && req.method === 'GET') {
+        const row = await env.DB.prepare('SELECT image FROM topics WHERE id = ?').bind(Number(cv[1])).first();
+        const mm = row && row.image && row.image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+        if (!mm) return new Response('Not found', { status: 404, headers: h });
+        const bin = Uint8Array.from(atob(mm[2]), (c) => c.charCodeAt(0));
+        return new Response(bin, { status: 200, headers: { ...h, 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=604800, immutable', 'Cross-Origin-Resource-Policy': 'cross-site', 'X-Content-Type-Options': 'nosniff' } });
+      }
       if (path === '/auth/login' && req.method === 'POST') {
         const out = await loginPassword(env, req, await req.json());
         if (out.status !== 200) return json({ error: out.error }, out.status, h);
@@ -606,7 +626,7 @@ export default {
       if (path === '/voice/tts' && req.method === 'POST') return voiceTts(env, req, user, h);
 
       if (path === '/subjects') {
-        const { results } = await env.DB.prepare('SELECT slug, title, icon, active FROM subjects ORDER BY sort, id').all();
+        const { results } = await env.DB.prepare('SELECT slug, title, icon, active, cert, uni FROM subjects ORDER BY sort, id').all();
         return json(results, 200, h);
       }
 
@@ -622,7 +642,12 @@ export default {
       if (m && req.method === 'GET') {
         if (!(await isUnlocked(env, user, m[1]))) return json({ error: 'locked' }, 403, h);
         const { results } = await env.DB.prepare('SELECT id, text, options FROM questions WHERE topic_id = ? ORDER BY RANDOM() LIMIT 15').bind(m[1]).all();
-        return json(results.map((q) => ({ id: q.id, text: q.text, options: JSON.parse(q.options) })), 200, h);
+        const list = results.map((q) => ({ id: q.id, text: q.text, options: JSON.parse(q.options) }));
+        if (url.searchParams.get('meta') === '1') {
+          const tp = await env.DB.prepare('SELECT minutes FROM topics WHERE id = ?').bind(m[1]).first();
+          return json({ minutes: tp ? tp.minutes : null, questions: list }, 200, h);
+        }
+        return json(list, 200, h);
       }
 
       m = path.match(/^\/topics\/(\d+)\/submit$/);
@@ -738,26 +763,57 @@ export default {
       }
 
 
+
+      // ---------- Fan ichi: videodarslar, tarix ----------
+      m = path.match(/^\/subjects\/([\w-]+)\/(videos|history)$/);
+      if (m && req.method === 'GET') {
+        const s = await env.DB.prepare('SELECT id FROM subjects WHERE slug = ?').bind(m[1]).first();
+        if (!s) return json({ error: 'not_found' }, 404, h);
+        if (m[2] === 'videos') {
+          const { results } = await env.DB.prepare(
+            `SELECT v.id, v.title, v.url, EXISTS (SELECT 1 FROM video_views w WHERE w.video_id = v.id AND w.user_id = ?) AS seen
+             FROM videos v WHERE v.subject_id = ? ORDER BY v.sort, v.id`).bind(user.id, s.id).all();
+          return json(results.map((v) => ({ id: v.id, title: v.title, url: v.url, embed: ytEmbed(v.url), seen: !!v.seen })), 200, h);
+        }
+        const { results: att } = await env.DB.prepare(
+          `SELECT t.title AS topic, a.score, a.total, a.created_at FROM attempts a JOIN topics t ON t.id = a.topic_id
+           WHERE a.user_id = ? AND t.subject_id = ? ORDER BY a.id DESC LIMIT 30`).bind(user.id, s.id).all();
+        const mis = await env.DB.prepare(
+          `SELECT COUNT(*) AS total, SUM(CASE WHEN m.next_review <= datetime('now') THEN 1 ELSE 0 END) AS due
+           FROM mistakes m JOIN questions q ON q.id = m.question_id JOIN topics t ON t.id = q.topic_id WHERE m.user_id = ? AND t.subject_id = ?`).bind(user.id, s.id).first();
+        return json({ attempts: att, mistakes: { total: mis.total || 0, due: mis.due || 0 } }, 200, h);
+      }
+      m = path.match(/^\/videos\/(\d+)\/seen$/);
+      if (m && req.method === 'POST') {
+        const v = await env.DB.prepare('SELECT id FROM videos WHERE id = ?').bind(Number(m[1])).first();
+        if (!v) return json({ error: 'not_found' }, 404, h);
+        await env.DB.prepare('INSERT OR IGNORE INTO video_views (user_id, video_id) VALUES (?, ?)').bind(user.id, v.id).run();
+        return json({ ok: true }, 200, h);
+      }
+
       // ---------- Milliy sertifikatga tayyorlov (vaqtli sinov imtihoni) ----------
+      const track = url.searchParams.get('track') === 'uni' ? 'uni' : 'cert';
       if (path === '/cert/subjects' && req.method === 'GET') {
+        const col = track === 'uni' ? 'uni' : 'cert';
         const { results } = await env.DB.prepare(
           `SELECT s.slug, s.title, s.icon,
                   (SELECT COUNT(*) FROM questions q JOIN topics t ON t.id = q.topic_id WHERE t.subject_id = s.id) AS questions,
-                  (SELECT MAX(ROUND(100.0 * e.score / e.total)) FROM cert_exams e WHERE e.subject_id = s.id AND e.user_id = ? AND e.submitted = 1 AND e.total > 0) AS best
-           FROM subjects s WHERE s.active = 1 AND s.cert = 1 ORDER BY s.sort, s.id`).bind(user.id).all();
+                  (SELECT MAX(ROUND(100.0 * e.score / e.total)) FROM cert_exams e WHERE e.subject_id = s.id AND e.user_id = ? AND e.track = ? AND e.submitted = 1 AND e.total > 0) AS best
+           FROM subjects s WHERE s.active = 1 AND s.${col} = 1 ORDER BY s.sort, s.id`).bind(user.id, track).all();
         return json(results, 200, h);
       }
       if (path === '/cert/history' && req.method === 'GET') {
         const { results } = await env.DB.prepare(
           `SELECT e.id, s.title AS subject, e.score, e.total, e.created_at FROM cert_exams e JOIN subjects s ON s.id = e.subject_id
-           WHERE e.user_id = ? AND e.submitted = 1 ORDER BY e.id DESC LIMIT 10`).bind(user.id).all();
+           WHERE e.user_id = ? AND e.track = ? AND e.submitted = 1 ORDER BY e.id DESC LIMIT 10`).bind(user.id, track).all();
         return json(results, 200, h);
       }
       if (path === '/cert/start' && req.method === 'POST') {
         const d = await req.json();
         const count = Number(d.count);
         if (typeof d.slug !== 'string' || !Number.isInteger(count) || count < 5 || count > 60) return json({ error: 'bad_request' }, 400, h);
-        const sub = await env.DB.prepare('SELECT id FROM subjects WHERE slug = ? AND active = 1 AND cert = 1').bind(d.slug).first();
+        const tr = d.track === 'uni' ? 'uni' : 'cert';
+        const sub = await env.DB.prepare(`SELECT id FROM subjects WHERE slug = ? AND active = 1 AND ${tr} = 1`).bind(d.slug).first();
         if (!sub) return json({ error: 'not_found' }, 404, h);
         const today = await env.DB.prepare(`SELECT COUNT(*) AS c FROM cert_exams WHERE user_id = ? AND created_at > datetime('now','-1 day')`).bind(user.id).first();
         if (today.c >= 20) return json({ error: 'daily_limit' }, 429, h);
@@ -765,8 +821,8 @@ export default {
           `SELECT q.id, q.text, q.options FROM questions q JOIN topics t ON t.id = q.topic_id WHERE t.subject_id = ? ORDER BY RANDOM() LIMIT ?`).bind(sub.id, count).all();
         if (qs.length < 5) return json({ error: 'not_enough_questions' }, 409, h);
         const limit = qs.length * 90 * 1000;
-        const r = await env.DB.prepare('INSERT INTO cert_exams (user_id, subject_id, qids, started_ms, limit_ms) VALUES (?, ?, ?, ?, ?)')
-          .bind(user.id, sub.id, JSON.stringify(qs.map((q) => q.id)), Date.now(), limit).run();
+        const r = await env.DB.prepare('INSERT INTO cert_exams (user_id, subject_id, qids, started_ms, limit_ms, track) VALUES (?, ?, ?, ?, ?, ?)')
+          .bind(user.id, sub.id, JSON.stringify(qs.map((q) => q.id)), Date.now(), limit, tr).run();
         return json({ id: r.meta.last_row_id, total: qs.length, limit_ms: limit, questions: qs.map((q) => ({ id: q.id, text: q.text, options: JSON.parse(q.options) })) }, 200, h);
       }
       m = path.match(/^\/cert\/(\d+)\/submit$/);
@@ -930,6 +986,45 @@ export default {
         const { results } = await env.DB.prepare('SELECT id, text, options, correct, explanation FROM questions WHERE topic_id = ? ORDER BY id LIMIT 300').bind(m[1]).all();
         return json(results.map((q) => ({ ...q, options: JSON.parse(q.options) })), 200, h);
       }
+
+      m = path.match(/^\/teacher\/topics\/(\d+)$/);
+      if (m && req.method === 'POST') {
+        const id = Number(m[1]), d = await req.json();
+        const sets = [], vals = [];
+        if (d.title !== undefined) { const t = String(d.title).trim().slice(0, 120); if (!t) return json({ error: 'bad_request' }, 400, h); sets.push('title = ?'); vals.push(t); }
+        if (d.minutes !== undefined) {
+          const mi = d.minutes === null || d.minutes === '' ? null : Number(d.minutes);
+          if (mi !== null && !(Number.isInteger(mi) && mi >= 1 && mi <= 300)) return json({ error: 'bad_request' }, 400, h);
+          sets.push('minutes = ?'); vals.push(mi);
+        }
+        if (d.image !== undefined) {
+          if (d.image !== null && !(typeof d.image === 'string' && d.image.length <= 450000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d.image))) return json({ error: 'bad_image' }, 400, h);
+          sets.push('image = ?'); vals.push(d.image);
+        }
+        if (!sets.length) return json({ error: 'bad_request' }, 400, h);
+        const r = await env.DB.prepare(`UPDATE topics SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
+        if (!r.meta || r.meta.changes !== 1) return json({ error: 'not_found' }, 404, h);
+        return json({ ok: true }, 200, h);
+      }
+      if (m = path.match(/^\/teacher\/topics\/(\d+)\/delete$/), m && req.method === 'POST') {
+        await env.DB.prepare('DELETE FROM topics WHERE id = ?').bind(Number(m[1])).run();
+        return json({ ok: true }, 200, h);
+      }
+      if (path === '/teacher/videos' && req.method === 'POST') {
+        const d = await req.json();
+        const title = String(d.title || '').trim().slice(0, 120), url = String(d.url || '').trim();
+        const s = await env.DB.prepare('SELECT id FROM subjects WHERE slug = ?').bind(String(d.subject_slug)).first();
+        let ok = false;
+        try { ok = new URL(url).protocol === 'https:' && url.length <= 400; } catch (e) {}
+        if (!s || !title || !ok) return json({ error: 'bad_request' }, 400, h);
+        const r = await env.DB.prepare('INSERT INTO videos (subject_id, title, url, sort) VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM videos WHERE subject_id = ?))').bind(s.id, title, url, s.id).run();
+        return json({ id: r.meta.last_row_id, title, url, embed: ytEmbed(url), seen: false }, 200, h);
+      }
+      if (m = path.match(/^\/teacher\/videos\/(\d+)\/delete$/), m && req.method === 'POST') {
+        await env.DB.prepare('DELETE FROM videos WHERE id = ?').bind(Number(m[1])).run();
+        return json({ ok: true }, 200, h);
+      }
+
       if (path === '/teacher/questions/delete' && req.method === 'POST') {
         const { ids } = await req.json();
         const list = Array.isArray(ids) ? [...new Set(ids.map(Number))].filter(Number.isInteger).slice(0, 100) : [];
@@ -968,7 +1063,7 @@ export default {
       // ---------- Admin: fanlar ----------
       if (path === '/admin/subjects' && req.method === 'GET') {
         const { results } = await env.DB.prepare(
-          `SELECT s.id, s.slug, s.title, s.icon, s.active, s.cert,
+          `SELECT s.id, s.slug, s.title, s.icon, s.active, s.cert, s.uni,
                   (SELECT COUNT(*) FROM topics t WHERE t.subject_id = s.id) AS topics,
                   (SELECT COUNT(*) FROM questions q JOIN topics t ON t.id = q.topic_id WHERE t.subject_id = s.id) AS questions
            FROM subjects s ORDER BY s.sort, s.id`).all();
@@ -993,10 +1088,11 @@ export default {
         if (d.icon !== undefined) { const ic = [...String(d.icon).trim()].slice(0, 4).join(''); if (!ic) return json({ error: 'bad_request' }, 400, h); sets.push('icon = ?'); vals.push(ic); }
         if (d.active !== undefined) { sets.push('active = ?'); vals.push(d.active ? 1 : 0); }
         if (d.cert !== undefined) { sets.push('cert = ?'); vals.push(d.cert ? 1 : 0); }
+        if (d.uni !== undefined) { sets.push('uni = ?'); vals.push(d.uni ? 1 : 0); }
         if (!sets.length) return json({ error: 'bad_request' }, 400, h);
         const r = await env.DB.prepare(`UPDATE subjects SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
         if (!r.meta || r.meta.changes !== 1) return json({ error: 'not_found' }, 404, h);
-        return json(await env.DB.prepare('SELECT id, slug, title, icon, active, cert FROM subjects WHERE id = ?').bind(id).first(), 200, h);
+        return json(await env.DB.prepare('SELECT id, slug, title, icon, active, cert, uni FROM subjects WHERE id = ?').bind(id).first(), 200, h);
       }
 
       // ---------- Admin: foydalanuvchilar ----------

@@ -699,3 +699,70 @@ test('admin fan qo\'shadi va sertifikat imtihoni ishlaydi', async () => {
   assert.equal((await call('GET', '/cert/subjects', 'tok1')).body[0].best, 80);
   assert.equal((await call('GET', '/cert/history', 'tok1')).body.length, 1);
 });
+
+test('mavzu muqovasi/daqiqa, videodarslar, tarix va Universitet yo\'nalishi', async () => {
+  const { env, call, r } = setup();
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const tid = r.prepare('SELECT id FROM topics LIMIT 1').get().id;
+  // faqat ustoz o'zgartira oladi
+  assert.equal((await call('POST', `/teacher/topics/${tid}`, 'tok1', { minutes: 40 })).status, 403);
+  assert.equal((await call('POST', `/teacher/topics/${tid}`, 'tok2', { minutes: 0 })).status, 400);
+  assert.equal((await call('POST', `/teacher/topics/${tid}`, 'tok2', { image: 'data:text/html;base64,AAAA' })).status, 400);
+  assert.equal((await call('POST', `/teacher/topics/${tid}`, 'tok2', { minutes: 40, image: PNG, title: 'Yangi nom' })).status, 200);
+  const tl = await call('GET', '/subjects/uz/topics', 'tok1');
+  const t0 = tl.body[0];
+  assert.equal(t0.minutes, 40);
+  assert.equal(t0.title, 'Yangi nom');
+  assert.ok(t0.cover > 0);
+  assert.equal(JSON.stringify(tl.body).includes('base64'), false); // ro'yxatda rasm yuborilmaydi
+  const cov = await worker.fetch(new Request(`https://x/topics/${tid}/cover`), env);
+  assert.equal(cov.status, 200);
+  assert.equal(cov.headers.get('Content-Type'), 'image/png');
+  assert.equal((await cov.arrayBuffer()).byteLength > 20, true);
+  assert.equal((await worker.fetch(new Request('https://x/topics/9999/cover'), env)).status, 404);
+  const qm = await call('GET', `/topics/${tid}/questions?meta=1`, 'tok1');
+  assert.equal(qm.body.minutes, 40);
+  assert.ok(Array.isArray(qm.body.questions));
+
+  // videolar
+  assert.equal((await call('POST', '/teacher/videos', 'tok1', { subject_slug: 'uz', title: 'x', url: 'https://youtu.be/dQw4w9WgXcQ' })).status, 403);
+  assert.equal((await call('POST', '/teacher/videos', 'tok2', { subject_slug: 'uz', title: 'x', url: 'javascript:alert(1)' })).status, 400);
+  assert.equal((await call('POST', '/teacher/videos', 'tok2', { subject_slug: 'uz', title: 'x', url: 'http://a.uz/v' })).status, 400);
+  const v1 = await call('POST', '/teacher/videos', 'tok2', { subject_slug: 'uz', title: 'Amir Temur', url: 'https://youtu.be/dQw4w9WgXcQ' });
+  assert.equal(v1.body.embed, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+  const v2 = await call('POST', '/teacher/videos', 'tok2', { subject_slug: 'uz', title: 'Boshqa', url: 'https://example.com/lesson.mp4' });
+  assert.equal(v2.body.embed, null);
+  let vs = await call('GET', '/subjects/uz/videos', 'tok1');
+  assert.equal(vs.body.length, 2);
+  assert.equal(vs.body[0].seen, false);
+  assert.equal((await call('POST', `/videos/${v1.body.id}/seen`, 'tok1')).status, 200);
+  assert.equal((await call('POST', `/videos/${v1.body.id}/seen`, 'tok1')).status, 200); // takror xavfsiz
+  vs = await call('GET', '/subjects/uz/videos', 'tok1');
+  assert.equal(vs.body[0].seen, true);
+  assert.equal((await call('GET', '/subjects/uz/videos', 'tok2')).body[0].seen, false); // boshqa foydalanuvchiniki emas
+  assert.equal((await call('POST', `/teacher/videos/${v2.body.id}/delete`, 'tok2')).status, 200);
+  assert.equal((await call('GET', '/subjects/uz/videos', 'tok1')).body.length, 1);
+
+  // tarix
+  const qs = (await call('GET', `/topics/${tid}/questions`, 'tok1')).body;
+  await call('POST', `/topics/${tid}/submit`, 'tok1', { answers: qs.map((q) => ({ qid: q.id, choice: 2 })) });
+  const hist = await call('GET', '/subjects/uz/history', 'tok1');
+  assert.equal(hist.body.attempts.length, 1);
+  assert.equal(hist.body.attempts[0].topic, 'Yangi nom');
+  assert.ok(hist.body.mistakes.total >= 1);
+  assert.equal((await call('GET', '/subjects/yoq/history', 'tok1')).status, 404);
+
+  // Universitet yo'nalishi sertifikatdan alohida
+  const a = (await call('POST', '/auth/login', null, { username: 'admin', password: 'Sup3r-Secret' })).body.token;
+  await call('POST', '/admin/unlock', a, { password: 'panel-pass' });
+  assert.equal((await call('POST', '/admin/subjects/1', a, { uni: true })).body.uni, 1);
+  assert.equal((await call('GET', '/cert/subjects', 'tok1')).body.length, 0);
+  assert.equal((await call('GET', '/cert/subjects?track=uni', 'tok1')).body.length, 1);
+  assert.equal((await call('POST', '/cert/start', 'tok1', { slug: 'uz', count: 10 })).status, 404);
+  const ex = await call('POST', '/cert/start', 'tok1', { slug: 'uz', count: 10, track: 'uni' });
+  assert.equal(ex.status, 200);
+  await call('POST', `/cert/${ex.body.id}/submit`, 'tok1', { answers: [] });
+  assert.equal((await call('GET', '/cert/history?track=uni', 'tok1')).body.length, 1);
+  assert.equal((await call('GET', '/cert/history', 'tok1')).body.length, 0);
+  assert.equal((await call('GET', '/subjects', 'tok1')).body[0].uni, 1);
+});
