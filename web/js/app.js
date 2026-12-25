@@ -48,7 +48,7 @@
   }
   function theme() { return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
   function applyTheme(t) { document.documentElement.setAttribute('data-theme', t); A.store.set('theme', t); }
-  applyTheme(A.store.get('theme') || 'light');
+  applyTheme(A.store.get('theme') || 'dark');
   const themeBtn = () => h('button', { class: 'pill', 'aria-label': 'Tungi/kunduzgi rejim', onclick: () => { applyTheme(theme() === 'dark' ? 'light' : 'dark'); route(); } }, theme() === 'dark' ? '☀️' : '🌙');
 
   // Umumiy test dvigateli: savollarni birma-bir ko'rsatadi, javoblarni yig'ib serverga yuboradi.
@@ -448,16 +448,19 @@
       setNav(null); me = null;
       const field = (label, el) => h('label', { style: 'display:flex;flex-direction:column;gap:4px;font-weight:600' }, label, el);
       const err = h('p', { role: 'alert', style: 'color:var(--bad);margin:0;min-height:20px' });
-      const u = h('input', { class: 'opt', name: 'username', autocomplete: 'username', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', maxlength: '40', required: true });
-      const p = h('input', { class: 'opt', name: 'password', type: 'password', autocomplete: 'current-password', maxlength: '200', required: true });
-      const btn = h('button', { class: 'btn', type: 'submit' }, 'Kirish');
+      const u = h('input', { class: 'inp', name: 'username', autocomplete: 'username', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', maxlength: '40', required: true });
+      const p = h('input', { class: 'inp', name: 'password', type: 'password', autocomplete: 'current-password', maxlength: '200', required: true });
+      const btn = h('button', { class: 'btn glow', type: 'submit' }, 'Kirish →');
       const form = h('form', { style: 'display:flex;flex-direction:column;gap:12px', onsubmit: async (e) => {
         e.preventDefault(); err.textContent = ''; btn.disabled = true;
         try { await A.login(u.value.trim(), p.value); me = null; location.hash = '#/'; }
         catch (x) { err.textContent = errText(x); btn.disabled = false; p.value = ''; p.focus(); }
       } }, field('Login', u), field('Parol', p), err, btn);
-      show(h('h1', null, 'Tarixchi 2.0'), h('p', { class: 'mu' }, "Login va parolni o'qituvchingiz yoki administrator beradi."), form);
-      u.focus();
+      show(h('div', { class: 'login screen-inner', style: 'display:flex;flex-direction:column' },
+        h('div', { class: 'logo', 'aria-hidden': 'true' }, 'T'),
+        h('div', null, h('h1', { class: 'brand' }, 'Tarixchi'), h('p', { class: 'tagline' }, 'Testlar, AI ustoz va bilim poygasi')),
+        h('div', { class: 'glass' }, form),
+        h('p', { class: 'mu', style: 'margin:0' }, "Login va parolni o'qituvchingiz yoki administrator beradi.")));
     },
     async profile() {
       setNav('home'); loading();
@@ -554,6 +557,7 @@
   async function route(force) {
     if (typeof force === 'string') { if (location.hash !== force) { location.hash = force; return; } }
     const parts = (location.hash.replace(/^#\/?/, '') || '').split('/');
+    document.documentElement.setAttribute('data-theme', parts[0] === 'login' ? 'dark' : (A.store.get('theme') || 'dark'));
     if (!A.demo && !A.store.get('token') && parts[0] !== 'login') { location.hash = '#/login'; return; }
     if (!me && parts[0] !== 'login') { try { me = await A.me(); } catch (e) { if (e.message === 'unauthorized') return; } }
     const fn = screens[parts[0] || 'home'];
