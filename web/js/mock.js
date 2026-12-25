@@ -17,6 +17,7 @@
   let tutorUsed = 0; let duelSeq = 10; const duelList = []; const duelOpen = [{ id: 7, creator: 'Dilnoza R.', topic: 'Amir Temur davri', subject: "O'zbekiston tarixi", stake: 10 }, { id: 8, creator: 'Jasur T.', topic: 'Qadimgi davlatlar', subject: "O'zbekiston tarixi", stake: 0 }];
   const duelView = (d) => ({ id: d.id, topic: d.topic, subject: d.subject, stake: d.stake, status: d.status, total: 5, opponent: d.opponent, can_play: !d.done, started: d.started, mine: { done: d.done, score: d.score, ms: d.ms },
     theirs: { done: true, score: d.done ? d.oppScore : null, ms: d.done ? 31000 : null }, result: d.result, prize: d.stake ? 2 * d.stake - 1 : 0, expires_at: Date.now() + 20 * 3600000 }); const best = {}; const keyed = new Set(); const earnedTx = () => tx.filter((x) => x.amount > 0 && (x.reason === 'test' || x.reason === 'xatolar')).reduce((s, x) => s + x.amount, 0); const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
+  let demoUnlocked = false, certBest = null, certQs = []; const demoCert = new Set(['uz-tarix']); const certHist = [];
   const demoUsers = [{ id: 1, name: 'Dilnoza Rahimova', username: 'dilnoza.rahimova', role: 'student', grade: 7, active: 1, last_active: '2026-12-24', has_password: 1 }, { id: 2, name: 'Jasur Toshmatov', username: 'jasur.toshmatov', role: 'student', grade: 7, active: 0, last_active: null, has_password: 1 }, { id: 3, name: 'Malika Ustoz', username: 'malika', role: 'teacher', grade: null, active: 1, last_active: '2026-12-25', has_password: 1 }];
   const rpw = () => Math.random().toString(36).slice(2, 10).replace(/[01lio]/g, 'x');
   const slug = (n) => n.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).join('.') || 'user';
@@ -25,6 +26,16 @@
     me: () => delay({ id: 0, name: 'Sardor', username: 'sardor', role: (function () { try { return localStorage.getItem('demoRole') || 'teacher'; } catch (e) { return 'teacher'; } })(), dinor, streak: 3 }),
     logout: () => Promise.resolve(),
     changePassword: (old, next) => delay({ ok: true }),
+    adminStatus: () => delay({ unlocked: demoUnlocked, configured: true }),
+    adminUnlock: (pw) => { if (pw !== 'demo') return Promise.reject(new Error('bad_panel_password')); demoUnlocked = true; return delay({ unlocked: true }); },
+    adminLock: () => { demoUnlocked = false; return delay({ unlocked: false }); },
+    adminSubjects: () => delay(subjects.map((s, i) => ({ id: i + 1, slug: s.slug, title: s.title, icon: s.icon, active: s.active, cert: demoCert.has(s.slug) ? 1 : 0, topics: (topics[s.slug] || []).length, questions: s.slug === 'uz-tarix' ? 5 : 0 }))),
+    adminSubjectCreate: (title, icon) => { subjects.push({ slug: 'yangi-' + subjects.length, title, icon: icon || '📚', active: 1 }); return delay({ ok: true }); },
+    adminSubjectUpdate: (id, d) => { const s = subjects[id - 1]; if (d.title) s.title = d.title; if (d.icon) s.icon = d.icon; if (d.active !== undefined) s.active = d.active ? 1 : 0; if (d.cert !== undefined) d.cert ? demoCert.add(s.slug) : demoCert.delete(s.slug); return delay({ ok: true }); },
+    certSubjects: () => delay([{ slug: 'uz-tarix', title: "O'zbekiston tarixi", icon: '🏛️', questions: 5, best: certBest }]),
+    certHistory: () => delay(certHist.slice()),
+    certStart: () => { const qs = Object.entries(Q).flatMap(([t, list]) => list.map((q, i) => ({ id: t * 100 + i, text: q[0], options: q[1] }))); certQs = qs; return delay({ id: 1, total: qs.length, limit_ms: qs.length * 90000, questions: qs }); },
+    certSubmit: (id, answers) => { const all = Object.entries(Q).flatMap(([t, list]) => list.map((q, i) => ({ id: t * 100 + i, q }))); const ch = new Map(answers.map((a) => [a.qid, a.choice])); let score = 0; const review = all.map(({ id: qid, q }) => { const c = ch.has(qid) ? ch.get(qid) : null; const ok = c === q[2]; if (ok) score++; return { qid, text: q[0], options: q[1], chosen: c, correct: q[2], ok, explanation: q[3] }; }); const pct = Math.round(100 * score / all.length); certBest = Math.max(certBest || 0, pct); certHist.unshift({ id: certHist.length + 1, subject: "O'zbekiston tarixi", score, total: all.length, created_at: '2026-12-25 10:00:00' }); return delay({ score, total: all.length, pct, late: false, review }); },
     adminUsers: () => delay(demoUsers.map((u) => ({ ...u }))),
     adminCreate: (d) => delay(demoAdd(d.name, d.role, d.grade)),
     adminBulk: (names, grade) => delay(names.map((n) => demoAdd(n, 'student', grade))),

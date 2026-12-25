@@ -10,13 +10,13 @@ const sha = (s) => createHash('sha256').update(s).digest('hex');
 
 function setup() {
   const DB = makeDB(schema);
-  const env = { DB, BOT_TOKEN: '123:TEST', ADMIN_TG_ID: '999', TG_LOGIN: '1', PBKDF2_ITER: '1000', ADMIN_PASSWORD: 'Sup3r-Secret' };
+  const env = { DB, BOT_TOKEN: '123:TEST', ADMIN_TG_ID: '999', TG_LOGIN: '1', PBKDF2_ITER: '1000', ADMIN_PASSWORD: 'Sup3r-Secret', ADMIN_PANEL_PASSWORD: 'panel-pass' };
   const r = DB.raw;
   r.exec(`INSERT INTO subjects (slug,title) VALUES ('uz','Tarix');
           INSERT INTO topics (subject_id,title,sort) VALUES (1,'T1',1),(1,'T2',2);
           INSERT INTO users (id,tg_id,name,role) VALUES (1,'1','Ali','student'),(2,'2','Ustoz','teacher');`);
   for (const [uid, tok] of [[1, 'tok1'], [2, 'tok2']])
-    r.prepare(`INSERT INTO sessions VALUES (?,?,datetime('now','+1 day'))`).run(sha(tok), uid);
+    r.prepare(`INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,?,datetime('now','+1 day'))`).run(sha(tok), uid);
   const q = r.prepare('INSERT INTO questions (topic_id,text,options,correct,explanation) VALUES (?,?,?,?,?)');
   for (let i = 0; i < 4; i++) q.run(1, `Savol ${i}`, JSON.stringify(['a', 'b', 'c']), i % 3, `Izoh ${i}`);
   q.run(2, 'T2 savol', JSON.stringify(['a', 'b']), 0, null);
@@ -178,7 +178,7 @@ test('ustoz paneli: umumiy ko\'rsatkichlar, e\'tibor talab qiluvchilar, zaif mav
   r.exec(`INSERT INTO users (id,tg_id,name,role) VALUES (3,'3','Sust','student'),(4,'4','Yangi','student');
           UPDATE users SET last_active = date('now','+5 hours') WHERE id=1;`);
   const wrong = correctAll(r, 1).map((a) => ({ ...a, choice: (a.choice + 1) % 3 }));
-  r.prepare(`INSERT INTO sessions VALUES (?,3,datetime('now','+1 day'))`).run(sha('tok3'));
+  r.prepare(`INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,3,datetime('now','+1 day'))`).run(sha('tok3'));
   for (let i = 0; i < 3; i++) await call('POST', '/topics/1/submit', 'tok1', { answers: wrong });
   await call('POST', '/topics/1/submit', 'tok3', { answers: correctAll(r, 1) });
   assert.equal((await call('GET', '/teacher/overview', 'tok1')).status, 403);
@@ -222,7 +222,7 @@ test('mavzu yaratish va ommaviy import: takrorlar o\'tkazib yuboriladi', async (
 test('admin rol beradi; ustoz bera olmaydi; o\'zini o\'zgartira olmaydi', async () => {
   const { call, r } = setup();
   r.exec(`INSERT INTO users (id,tg_id,name,role) VALUES (9,'900','Admin','admin')`);
-  r.prepare(`INSERT INTO sessions VALUES (?,9,datetime('now','+1 day'))`).run(sha('tokA'));
+  r.prepare(`INSERT INTO sessions (token_hash,user_id,expires_at,admin_until) VALUES (?,9,datetime('now','+1 day'),?)`).run(sha('tokA'), Date.now() + 600000);
   assert.equal((await call('POST', '/admin/role', 'tok2', { tg_id: '1', role: 'teacher' })).status, 403);
   assert.equal((await call('POST', '/admin/role', 'tokA', { tg_id: '1', role: 'teacher' })).body.role, 'teacher');
   assert.equal((await call('POST', '/admin/role', 'tokA', { tg_id: '1', role: 'boss' })).status, 400);
@@ -278,7 +278,7 @@ test('o\'tkazma: komissiya, kod bo\'yicha qidirish, yetarli mablag\' va o\'ziga 
 test('reyting: topilgan dinor bo\'yicha, ustozlar chiqmaydi, ism qisqartiriladi, o\'rin teng ball uchun bir xil', async () => {
   const { call, r } = setup();
   r.exec(`INSERT INTO users (id,tg_id,name,role) VALUES (3,'3','Vali Karimov','student'),(4,'4','Gul','student');
-          INSERT INTO sessions VALUES ('${sha('tok3')}',3,datetime('now','+1 day')),('${sha('tok4')}',4,datetime('now','+1 day'));
+          INSERT INTO sessions (token_hash,user_id,expires_at) VALUES ('${sha('tok3')}',3,datetime('now','+1 day')),('${sha('tok4')}',4,datetime('now','+1 day'));
           INSERT INTO wallet_tx (user_id,amount,reason) VALUES (1,50,'test'),(1,-30,'passkey'),(3,50,'test'),(3,10,'xatolar'),(4,20,'test'),(2,999,'test'),(4,500,'recv:Ali A.');`);
   const lb = (await call('GET', '/leaderboard?period=all', 'tok4')).body;
   assert.deepEqual(lb.top.map((x) => [x.place, x.name, x.pts]), [[1, 'Vali K.', 60], [2, 'Ali', 50], [3, 'Gul', 20]]);
@@ -441,7 +441,7 @@ function duelSetup() {
   const s = setup();
   s.r.exec(`INSERT INTO users (id,tg_id,name,role,dinor,code) VALUES (3,'3','Vali Karimov','student',100,'VALI33'),(4,'4','Gul','student',100,'GUL444'),(5,'5','Sher','student',100,'SHER55');
             UPDATE users SET dinor = 100, code = 'ALI111' WHERE id = 1;
-            INSERT INTO sessions VALUES ('${sha('tok3')}',3,datetime('now','+1 day')),('${sha('tok4')}',4,datetime('now','+1 day')),('${sha('tok5')}',5,datetime('now','+1 day'));`);
+            INSERT INTO sessions (token_hash,user_id,expires_at) VALUES ('${sha('tok3')}',3,datetime('now','+1 day')),('${sha('tok4')}',4,datetime('now','+1 day')),('${sha('tok5')}',5,datetime('now','+1 day'));`);
   const bal = (id) => s.r.prepare('SELECT dinor FROM users WHERE id=?').get(id).dinor;
   const corrOf = (duelId) => { const ids = JSON.parse(s.r.prepare('SELECT qids FROM duels WHERE id=?').get(duelId).qids); return Object.fromEntries(ids.map((q) => [q, s.r.prepare('SELECT correct FROM questions WHERE id=?').get(q).correct])); };
   // o'yin: n ta to'g'ri javob beradi
@@ -576,6 +576,9 @@ test('parol bilan kirish: admin bootstrap, yaratish, bloklash, parol almashtiris
   assert.equal(a.status, 200);
   assert.equal(a.body.user.role, 'admin');
   const tokA = a.body.token;
+  assert.equal((await call('GET', '/admin/users', tokA)).body.error, 'locked'); // alohida parolsiz ochilmaydi
+  assert.equal((await call('POST', '/admin/unlock', tokA, { password: 'xato' })).status, 400);
+  assert.equal((await call('POST', '/admin/unlock', tokA, { password: 'panel-pass' })).status, 200);
 
   // admin bo'lmaganlar yarata olmaydi
   assert.equal((await call('POST', '/admin/users', 'tok2', { name: 'Zzz' })).status, 403);
@@ -636,6 +639,7 @@ test('parol bilan kirish: admin bootstrap, yaratish, bloklash, parol almashtiris
   assert.equal((await call('POST', '/auth/login', null, { username: 'admin', password: 'yangi-admin-1' })).status, 200);
 
   const tokA2 = (await call('POST', '/auth/login', null, { username: 'admin', password: 'yangi-admin-1' })).body.token;
+  await call('POST', '/admin/unlock', tokA2, { password: 'panel-pass' });
   const list = await call('GET', '/admin/users', tokA2);
   assert.ok(list.body.length >= 6);
   assert.equal(JSON.stringify(list.body).includes('pass_hash'), false);
@@ -646,4 +650,52 @@ test('parol bilan kirish: ketma-ket xato urinishlar bloklanadi', async () => {
   for (let i = 0; i < 8; i++) assert.equal((await call('POST', '/auth/login', null, { username: 'ali', password: 'x' + i })).status, 400);
   const r = await call('POST', '/auth/login', null, { username: 'ali', password: 'yana' });
   assert.equal(r.status, 429);
+});
+
+test('admin paneli: alohida parol, qulflash, bloklash', async () => {
+  const { env, call } = setup();
+  const a = (await call('POST', '/auth/login', null, { username: 'admin', password: 'Sup3r-Secret' })).body.token;
+  assert.equal((await call('GET', '/admin/status', a)).body.unlocked, false);
+  assert.equal((await call('GET', '/admin/subjects', a)).status, 403);
+  assert.equal((await call('POST', '/admin/unlock', 'tok1', { password: 'panel-pass' })).status, 403); // admin emas
+  for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/admin/unlock', a, { password: 'x' + i })).status, 400);
+  assert.equal((await call('POST', '/admin/unlock', a, { password: 'panel-pass' })).status, 429); // 5 xatodan keyin qulf
+  const noCfg = await worker.fetch(new Request('https://x/admin/unlock', { method: 'POST', headers: { Authorization: 'Bearer ' + a }, body: JSON.stringify({ password: 'panel-pass' }) }), { ...env, ADMIN_PANEL_PASSWORD: undefined });
+  assert.equal(noCfg.status, 403);
+});
+
+test('admin fan qo\'shadi va sertifikat imtihoni ishlaydi', async () => {
+  const { call, r } = setup();
+  const a = (await call('POST', '/auth/login', null, { username: 'admin', password: 'Sup3r-Secret' })).body.token;
+  await call('POST', '/admin/unlock', a, { password: 'panel-pass' });
+  const s1 = await call('POST', '/admin/subjects', a, { title: "Ona tili va adabiyot", icon: '📖' });
+  assert.equal(s1.body.slug, 'ona-tili-va-adabiyot');
+  const s2 = await call('POST', '/admin/subjects', a, { title: "Ona tili va adabiyot" });
+  assert.equal(s2.body.slug, 'ona-tili-va-adabiyot-2');
+  assert.equal((await call('POST', '/admin/subjects', a, { title: 'x' })).status, 400);
+  assert.ok((await call('GET', '/subjects', 'tok1')).body.some((s) => s.slug === 'ona-tili-va-adabiyot' && s.icon === '📖'));
+  // mavzu va savollar (seed: 'uz' fani, 2 mavzu, 5 savol)
+  assert.equal((await call('GET', '/cert/subjects', 'tok1')).body.length, 0); // hali sertifikat bo'limiga qo'shilmagan
+  assert.equal((await call('POST', '/cert/start', 'tok1', { slug: 'uz', count: 10 })).status, 404);
+  assert.equal((await call('POST', '/admin/subjects/1', a, { cert: true })).body.cert, 1);
+  const list = await call('GET', '/cert/subjects', 'tok1');
+  assert.equal(list.body[0].questions, 5);
+  assert.equal(list.body[0].best, null);
+  assert.equal((await call('POST', '/cert/start', 'tok1', { slug: 'uz', count: 3 })).status, 400);
+  const st = await call('POST', '/cert/start', 'tok1', { slug: 'uz', count: 20 });
+  assert.equal(st.status, 200);
+  assert.equal(st.body.total, 5);
+  assert.equal(JSON.stringify(st.body).includes('correct'), false); // to'g'ri javob yashirin
+  const ans = st.body.questions.map((q) => ({ qid: q.id, choice: r.prepare('SELECT correct FROM questions WHERE id=?').get(q.id).correct }));
+  ans.pop(); // bittasini javobsiz qoldiramiz
+  const done = await call('POST', `/cert/${st.body.id}/submit`, 'tok1', { answers: ans });
+  assert.equal(done.body.score, 4);
+  assert.equal(done.body.total, 5);
+  assert.equal(done.body.pct, 80);
+  assert.equal(done.body.review.filter((x) => !x.ok).length, 1);
+  assert.equal(r.prepare('SELECT COUNT(*) c FROM mistakes WHERE user_id=1').get().c, 1); // javobsiz savol xatolar daftariga tushadi
+  assert.equal((await call('POST', `/cert/${st.body.id}/submit`, 'tok1', { answers: ans })).status, 409); // qayta topshirib bo'lmaydi
+  assert.equal((await call('POST', `/cert/${st.body.id}/submit`, 'tok2', { answers: ans })).status, 404); // boshqa foydalanuvchi
+  assert.equal((await call('GET', '/cert/subjects', 'tok1')).body[0].best, 80);
+  assert.equal((await call('GET', '/cert/history', 'tok1')).body.length, 1);
 });

@@ -23,6 +23,7 @@
     taken: "Bu chaqiriqni boshqa o'yinchi qabul qildi", not_invited: 'Bu chaqiriq boshqa o\'yinchi uchun', too_many_open: "Ochiq chaqiriqlar 3 tadan oshmasin", not_enough_questions: "Bu mavzuda savol yetarli emas", cannot_play: "Bu bellashuvda hozir o'ynab bo'lmaydi", students_only: "Bellashuv faqat o'quvchilar uchun",
     daily_limit: "Bugungi limit tugadi. Ertaga davom etamiz!", tutor_unavailable: 'AI ustoz hozircha ishlamayapti.', tutor_failed: "AI ustoz javob bera olmadi. Birozdan keyin urinib ko'ring.",
     voice_unavailable: 'Ovozli rejim hali yoqilmagan.', voice_failed: 'Ovoz ishlamadi. Qayta urinib ko\'ring.', no_speech: 'Ovoz eshitilmadi. Yana gapirib ko\'ring.', audio_too_long: 'Yozuv juda uzun. Qisqaroq gapiring.',
+    locked: "Admin paneli qulflangan. Qayta oching.", bad_panel_password: "Admin paneli paroli noto'g'ri.", not_configured: "Admin paneli paroli hali o'rnatilmagan (Cloudflare: ADMIN_PANEL_PASSWORD).", already_done: 'Bu imtihon allaqachon topshirilgan.',
     bad_credentials: "Login yoki parol noto'g'ri.", too_many: "Juda ko'p urinish. 15 daqiqadan keyin qayta urining.", disabled: "Hisobingiz bloklangan. Administratorga murojaat qiling.",
     wrong_password: "Joriy parol noto'g'ri.", weak_password: "Parol kamida 6 belgi bo'lsin.", username_taken: 'Bu login band.', bad_username: "Login: 3–24 belgi, faqat kichik lotin harf, raqam, nuqta, chiziq.", cannot_change_self: "O'zingizning rolingiz yoki holatingizni o'zgartira olmaysiz.",
     bad_amount: "Miqdor 1 dan 1000 gacha butun son bo'lishi kerak", already_unlocked: 'Bu mavzu allaqachon ochiq', locked: 'Mavzu qulflangan' };
@@ -43,7 +44,6 @@
     if (!isTeacher()) items.push(['#/duels', 'Bellashuv', 'duels']);
     items.push(['#/tutor', 'AI ustoz', 'tutor'], ['#/results', 'Natijalar', 'results']);
     if (isTeacher()) items.push(['#/teacher', 'Ustoz', 'teacher']);
-    if (me && me.role === 'admin') items.push(['#/admin', 'Admin', 'admin']);
     $nav.replaceChildren(...items.map(([href, label, key]) => h('a', { href, 'aria-current': key === active ? 'page' : false }, label)));
   }
   function theme() { return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
@@ -53,25 +53,51 @@
 
   // Umumiy test dvigateli: savollarni birma-bir ko'rsatadi, javoblarni yig'ib serverga yuboradi.
   // To'g'ri javob test davomida ko'rsatilmaydi (server yakunda tekshiradi).
-  function runQuiz(qs, submit, exitHref, after) {
-    const answers = []; let i = 0;
+  function runQuiz(qs, submit, exitHref, after, opts) {
+    const answers = []; let i = 0, timer = null, done = false;
+    const tm = h('b', { class: 'mu', 'aria-hidden': 'true' });
+    const finish = async () => {
+      if (done) return; done = true; clearInterval(timer); loading();
+      try { const r = await submit(answers); if (after) return after(r); last = { ...r, kind: exitHref === '#/results' ? 'mistakes' : 'test' }; route('#/result'); } catch (err) { fail(); }
+    };
+    if (opts && opts.limitMs) {
+      const end = Date.now() + opts.limitMs;
+      const fmt = (ms) => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+      const tick = () => { const left = end - Date.now(); if (left <= 0) return finish(); tm.textContent = '⏱ ' + fmt(left); tm.style.color = left < 60000 ? 'var(--bad)' : ''; };
+      tick(); timer = setInterval(tick, 1000);
+      window.addEventListener('hashchange', () => clearInterval(timer), { once: true });
+    }
     const render = () => {
       const q = qs[i]; let picked = null;
-      const opts = q.options.map((o, k) => h('button', { class: 'opt', 'aria-pressed': 'false', onclick: () => {
+      const opts2 = q.options.map((o, k) => h('button', { class: 'opt', 'aria-pressed': 'false', onclick: () => {
         if (picked !== null) return; picked = k;
-        opts.forEach((b, j) => { b.classList.toggle('ok', j === k); b.setAttribute('aria-pressed', j === k ? 'true' : 'false'); });
+        opts2.forEach((b, j) => { b.classList.toggle('ok', j === k); b.setAttribute('aria-pressed', j === k ? 'true' : 'false'); });
         answers.push({ qid: q.id, choice: k });
-        const next = h('button', { class: 'btn', style: 'margin-top:8px', onclick: async (e) => {
+        const next = h('button', { class: 'btn', style: 'margin-top:8px', onclick: (e) => {
           if (++i < qs.length) return render();
-          e.target.disabled = true; loading();
-          try { const r = await submit(answers); if (after) return after(r); last = { ...r, kind: exitHref === '#/results' ? 'mistakes' : 'test' }; route('#/result'); } catch (err) { fail(); }
+          e.target.disabled = true; finish();
         } }, i + 1 < qs.length ? 'Keyingi savol' : 'Yakunlash');
         $app.querySelector('main').append(next); next.focus();
       } }, o));
-      show(h('div', { class: 'row' }, h('a', { class: 'pill', href: exitHref, 'aria-label': 'Chiqish' }, '✕'), h('span', { class: 'mu' }, `Savol ${i + 1} / ${qs.length}`)),
-        bar(Math.round(100 * i / qs.length)), h('h1', { style: 'font-size:21px;line-height:28px' }, q.text), opts);
+      show(h('div', { class: 'row' }, h('a', { class: 'pill', href: exitHref, 'aria-label': 'Chiqish' }, '✕'), h('span', { class: 'mu' }, `Savol ${i + 1} / ${qs.length}`), opts && opts.limitMs ? tm : null),
+        bar(Math.round(100 * i / qs.length)), h('h1', { style: 'font-size:21px;line-height:28px' }, q.text), opts2);
     };
     render();
+  }
+
+  function certResult(r) {
+    setNav('home');
+    const band = r.pct >= 90 ? "A'lo daraja" : r.pct >= 75 ? 'Yaxshi' : r.pct >= 55 ? 'Qoniqarli' : "Ko'proq tayyorlanish kerak";
+    show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/cert', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Sinov natijasi')),
+      h('div', { class: 'hero', style: 'align-items:center;text-align:center' }, h('span', { style: 'font-size:48px;font-weight:700' }, r.pct + '%'), h('span', null, `${r.score} / ${r.total} to'g'ri`), h('b', null, band)),
+      r.late ? h('div', { class: 'note' }, 'Vaqt tugagan edi: natija baribir hisoblandi.') : null,
+      h('div', { class: 'row', style: 'gap:8px' }, h('a', { class: 'btn', style: 'flex:1', href: '#/cert' }, 'Yana urinish'), h('a', { class: 'btn ghost', style: 'flex:1', href: '#/mistakes' }, 'Xatolar daftari')),
+      h('h2', null, 'Savollar tahlili'),
+      r.review.map((x, n) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:6px;margin-bottom:8px;' + (x.ok ? '' : 'border-color:var(--bad)') },
+        h('b', null, `${n + 1}. ${x.text}`),
+        x.options.map((o, k) => h('div', { style: k === x.correct ? 'color:var(--ok);font-weight:600' : k === x.chosen ? 'color:var(--bad)' : 'opacity:.8' }, `${'ABCDEF'[k] || k + 1}) ${o}${k === x.correct ? ' ✓' : k === x.chosen ? ' ✗ (sizning javobingiz)' : ''}`)),
+        x.chosen == null ? h('div', { class: 'mu' }, 'Javob berilmagan') : null,
+        x.explanation ? h('div', { class: 'mu' }, '💡 ' + x.explanation) : null)));
   }
 
   const screens = {
@@ -83,6 +109,7 @@
         h('div', { class: 'row' }, h('div', null, h('div', { class: 'mu' }, 'Assalomu alaykum,'), h('h1', null, me.name)),
           h('div', { class: 'row', style: 'gap:8px' }, themeBtn(), h('a', { class: 'pill', href: '#/profile', 'aria-label': 'Profil' }, '👤'), h('a', { class: 'pill', href: '#/wallet', 'aria-label': 'Hamyon, balans ' + me.dinor }, '🪙 ' + me.dinor))),
         A.demo && h('div', { class: 'note' }, 'Demo rejim: ma\'lumotlar namunaviy.'),
+        h('a', { class: 'card', href: '#/cert' }, h('span', { class: 'ico' }, '🎓'), h('span', { class: 'grow' }, h('b', null, 'Milliy sertifikatga tayyorlov'), h('div', { class: 'mu' }, 'Vaqtli sinov imtihoni, xatolar tahlili'))),
         isTeacher() ? null : h('a', { class: 'card', href: '#/duels' }, h('span', { class: 'ico' }, '⚔️'), h('span', { class: 'grow' }, h('b', null, 'Bellashuv'), h('div', { class: 'mu' }, 'Do\'st bilan bilim poygasi, stavka bilan'))),
         h('section', { class: 'hero' }, h('span', { class: 'mu', style: 'color:#fff;opacity:.8' }, 'BUGUNGI REJA'),
           h('p', { style: 'margin:0;font-size:18px;font-weight:600' }, first ? `${first.title}: yangi mavzuni boshlang` : 'Fan tanlang'),
@@ -477,12 +504,74 @@
       } }, h('h2', { style: 'margin:0' }, 'Parolni almashtirish'), field('Joriy parol', old), field('Yangi parol (kamida 6 belgi)', n1), field('Yangi parolni takrorlang', n2), msg, h('button', { class: 'btn', type: 'submit' }, 'Saqlash'));
       show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Profil')),
         h('div', { class: 'card' }, h('span', { class: 'ico' }, '👤'), h('span', { class: 'grow' }, h('b', null, me.name), h('div', { class: 'mu' }, 'Login: ' + (me.username || '—')))),
+        me.role === 'admin' ? h('a', { class: 'card', href: '#/admin' }, h('span', { class: 'ico' }, '⚙️'), h('span', { class: 'grow' }, h('b', null, 'Boshqaruv'), h('div', { class: 'mu' }, 'Alohida parol bilan ochiladi'))) : null,
         form,
         h('button', { class: 'btn ghost', onclick: async () => { await A.logout(); me = null; location.hash = '#/login'; } }, 'Chiqish'));
     },
-    async admin() {
+    async admin(sub) {
       if (!me || me.role !== 'admin') return route('#/');
-      setNav('admin'); loading();
+      setNav('home'); loading();
+      const st = await A.adminStatus();
+      if (!st.unlocked) {
+        const pw = h('input', { class: 'inp', type: 'password', name: 'panel', autocomplete: 'off', maxlength: '200', required: true, 'aria-label': 'Admin paneli paroli' });
+        const err = h('p', { role: 'alert', style: 'color:var(--bad);margin:0;min-height:20px' });
+        const btn = h('button', { class: 'btn glow', type: 'submit' }, 'Ochish');
+        return show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/profile', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Boshqaruv')),
+          h('p', { class: 'mu' }, st.configured ? "Bu bo'lim alohida parol bilan ochiladi." : "Admin paneli paroli hali o'rnatilmagan: Cloudflare → Worker → Variables and secrets → ADMIN_PANEL_PASSWORD."),
+          h('form', { class: 'glass', style: 'display:flex;flex-direction:column;gap:12px', onsubmit: async (e) => {
+            e.preventDefault(); err.textContent = ''; btn.disabled = true;
+            try { await A.adminUnlock(pw.value); screens.admin(sub); } catch (x) { err.textContent = errText(x); btn.disabled = false; pw.value = ''; }
+          } }, h('label', { style: 'display:flex;flex-direction:column;gap:4px;font-weight:600' }, 'Admin paneli paroli', pw), err, btn));
+      }
+      if (sub === 'users') return screens.adminUsers();
+      if (sub === 'subjects') return screens.adminSubjects();
+      show(h('div', { class: 'row' }, h('h1', null, 'Boshqaruv'), h('button', { class: 'pill', onclick: async () => { await A.adminLock(); route('#/'); } }, '🔒 Qulflash')),
+        h('a', { class: 'card', href: '#/admin/subjects' }, h('span', { class: 'ico' }, '📚'), h('span', { class: 'grow' }, h('b', null, 'Fanlar'), h('div', { class: 'mu' }, "Yangi fan qo'shish, yoqish/o'chirish, sertifikat bo'limi"))),
+        h('a', { class: 'card', href: '#/admin/users' }, h('span', { class: 'ico' }, '👥'), h('span', { class: 'grow' }, h('b', null, 'Foydalanuvchilar'), h('div', { class: 'mu' }, 'Login va parol berish, bloklash, rol'))),
+        h('p', { class: 'mu' }, "Panel 30 daqiqadan keyin o'zi qulflanadi."));
+    },
+    async adminSubjects() {
+      setNav('home'); loading();
+      const list = await A.adminSubjects();
+      const msg = h('p', { role: 'status', style: 'margin:0;color:var(--bad)' });
+      const act = async (fn) => { msg.textContent = ''; try { await fn(); await screens.adminSubjects(); } catch (x) { if (x.message === 'locked') return screens.admin(); msg.textContent = errText(x); } };
+      const ic = h('input', { class: 'inp', maxlength: '8', value: '📚', 'aria-label': 'Belgi (emoji)', style: 'width:76px;text-align:center;font-size:22px' });
+      const nm = h('input', { class: 'inp', maxlength: '60', placeholder: 'Fan nomi, masalan: Kimyo', required: true, 'aria-label': 'Fan nomi' });
+      const add = h('form', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:10px', onsubmit: (e) => { e.preventDefault(); act(() => A.adminSubjectCreate(nm.value.trim(), ic.value.trim())); } },
+        h('b', null, '➕ Yangi fan'), h('div', { class: 'row', style: 'gap:8px' }, ic, nm), h('button', { class: 'btn', type: 'submit' }, "Fan qo'shish"));
+      const toggle = (label, on, fn) => h('label', { style: 'display:flex;gap:6px;align-items:center;font-size:13px' }, h('input', { type: 'checkbox', checked: !!on, style: 'width:18px;height:18px', onchange: (e) => act(() => fn(e.target.checked)) }), label);
+      show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/admin', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Fanlar')), msg, add,
+        h('p', { class: 'mu', style: 'margin:0' }, "Fan qo'shgach: Ustoz paneli → \"Excel dan savol yuklash\" orqali mavzu va savollar kiriting. \"Sertifikat\" belgilangan fanlar Milliy sertifikat bo'limida chiqadi."),
+        list.map((s) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px' + (s.active ? '' : ';opacity:.7') },
+          h('div', { class: 'row' }, h('span', { class: 'ico' }, s.icon || '📚'), h('span', { class: 'grow' }, h('b', null, s.title), h('div', { class: 'mu' }, `${s.topics} mavzu · ${s.questions} savol`)),
+            h('button', { class: 'pill', 'aria-label': "Nomini o'zgartirish", onclick: () => { const t = prompt('Fan nomi:', s.title); if (t === null) return; const i2 = prompt('Belgi (emoji):', s.icon || '📚'); act(() => A.adminSubjectUpdate(s.id, { title: t.trim() || s.title, icon: (i2 || '').trim() || s.icon || '📚' })); } }, '✏️')),
+          h('div', { class: 'row', style: 'justify-content:flex-start;gap:16px' }, toggle('Faol', s.active, (v) => A.adminSubjectUpdate(s.id, { active: v })), toggle('🎓 Sertifikat', s.cert, (v) => A.adminSubjectUpdate(s.id, { cert: v }))))));
+    },
+    async cert() {
+      setNav('home'); loading();
+      const [subs, hist] = await Promise.all([A.certSubjects(), A.certHistory()]);
+      const msg = h('p', { role: 'status', style: 'margin:0;color:var(--bad)' });
+      const start = async (slug, n, btns) => {
+        msg.textContent = ''; btns.forEach((b) => { b.disabled = true; });
+        try { const ex = await A.certStart(slug, n); runQuiz(ex.questions, (answers) => A.certSubmit(ex.id, answers), '#/cert', certResult, { limitMs: ex.limit_ms }); }
+        catch (x) { msg.textContent = errText(x); btns.forEach((b) => { b.disabled = false; }); }
+      };
+      show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Milliy sertifikat')),
+        h('div', { class: 'note' }, "Bu rasmiy imtihon emas: vaqt cheklangan sinov mashqi. Savollar fanning barcha mavzularidan tasodifiy olinadi. Har savolga 1,5 daqiqa. Natija va xatolar tahlili oxirida chiqadi, xatolar daftaringizga qo'shiladi."),
+        msg,
+        subs.length ? subs.map((s) => {
+          const counts = [10, 20, 30, 45].filter((n) => n <= s.questions);
+          if (!counts.length && s.questions >= 5) counts.push(s.questions);
+          const btns = counts.map((n) => h('button', { class: 'btn ghost', style: 'min-height:40px', onclick: () => start(s.slug, n, btns) }, `${n} ta savol`));
+          return h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:10px' },
+            h('div', { class: 'row' }, h('span', { class: 'ico' }, s.icon || '📚'), h('span', { class: 'grow' }, h('b', null, s.title), h('div', { class: 'mu' }, `${s.questions} ta savol bazada` + (s.best != null ? ` · eng yaxshi: ${s.best}%` : '')))),
+            btns.length ? h('div', { class: 'row', style: 'justify-content:flex-start;gap:8px;flex-wrap:wrap' }, btns) : h('p', { class: 'mu', style: 'margin:0' }, 'Imtihon uchun savollar yetarli emas (kamida 5 ta kerak).'));
+        }) : h('p', { class: 'mu' }, "Hozircha sertifikat bo'limiga fan qo'shilmagan. Administrator fanni shu bo'limga qo'shadi."),
+        hist.length ? h('section', null, h('h2', null, 'Oxirgi sinovlar'), hist.map((r) => h('div', { class: 'card', style: 'margin-bottom:8px' }, h('span', { class: 'grow' }, h('b', null, r.subject), h('div', { class: 'mu' }, String(r.created_at).slice(0, 10))), h('b', null, `${r.score}/${r.total}`)))) : null);
+    },
+    async adminUsers() {
+      if (!me || me.role !== 'admin') return route('#/');
+      setNav('home'); loading();
       const users = await A.adminUsers();
       const ROLE = { student: "O'quvchi", teacher: 'Ustoz', admin: 'Admin' };
       const field = (label, el) => h('label', { style: 'display:flex;flex-direction:column;gap:4px;font-weight:600' }, label, el);
@@ -511,7 +600,7 @@
       const g1 = gradeSel();
       const one = h('form', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:10px', onsubmit: async (e) => {
         e.preventDefault(); msg.textContent = '';
-        try { const r = await A.adminCreate({ name: nm.value.trim(), role: roleSel.value, grade: g1.value || null }); pendingCreds = [r]; await screens.admin(); }
+        try { const r = await A.adminCreate({ name: nm.value.trim(), role: roleSel.value, grade: g1.value || null }); pendingCreds = [r]; await screens.adminUsers(); }
         catch (x) { msg.textContent = errText(x); }
       } }, h('b', null, '➕ Yangi foydalanuvchi'), nm, h('div', { class: 'row', style: 'gap:8px' }, roleSel, g1), h('button', { class: 'btn', type: 'submit' }, 'Yaratish va parol berish'));
       // ro'yxat bo'yicha
@@ -526,13 +615,13 @@
         bulkBtn.disabled = true; const done = [];
         try {
           for (let i = 0; i < names.length; i += 10) { bulkBtn.textContent = `Yaratilmoqda… ${done.length}/${names.length}`; done.push(...await A.adminBulk(names.slice(i, i + 10), g2.value || null)); }
-          pendingCreds = done; await screens.admin();
-        } catch (x) { msg.textContent = errText(x) + (done.length ? ` (${done.length} ta yaratildi)` : ''); if (done.length) { pendingCreds = done; await screens.admin(); } else { bulkBtn.disabled = false; bulkBtn.textContent = 'Hammasini yaratish'; } }
+          pendingCreds = done; await screens.adminUsers();
+        } catch (x) { msg.textContent = errText(x) + (done.length ? ` (${done.length} ta yaratildi)` : ''); if (done.length) { pendingCreds = done; await screens.adminUsers(); } else { bulkBtn.disabled = false; bulkBtn.textContent = 'Hammasini yaratish'; } }
       } }, h('b', null, "👥 Sinf ro'yxati bo'yicha"), ta, g2, bulkBtn);
       // ro'yxat
       const q = h('input', { class: 'opt', type: 'search', placeholder: 'Ism yoki login bo\'yicha qidirish', 'aria-label': 'Qidirish' });
       const list = h('div', { style: 'display:flex;flex-direction:column;gap:8px' });
-      const act = async (fn) => { msg.textContent = ''; try { await fn(); } catch (x) { msg.textContent = errText(x); } };
+      const act = async (fn) => { msg.textContent = ''; try { await fn(); } catch (x) { if (x.message === 'locked') return screens.admin(); msg.textContent = errText(x); } };
       const row = (u) => {
         const self = u.id === me.id;
         const roleS = h('select', { class: 'opt', style: 'min-height:38px;padding:6px;width:auto;flex:none', 'aria-label': 'Rol', disabled: self, onchange: (e) => act(async () => { await A.adminUpdate(u.id, { role: e.target.value }); u.role = e.target.value; }) },
@@ -541,11 +630,11 @@
           h('div', { class: 'row' }, h('span', { class: 'grow' }, h('b', null, u.name), h('div', { class: 'mu' }, `${u.username || 'logini yo\'q'}${u.grade ? ' · ' + u.grade + '-sinf' : ''}${u.active ? '' : ' · bloklangan'}`)), roleS),
           h('div', { class: 'row', style: 'justify-content:flex-start;gap:8px' },
             h('button', { class: 'btn ghost', style: 'min-height:38px', onclick: () => act(async () => { if (!confirm(`${u.name} uchun yangi parol berilsinmi? Eski parol ishlamay qoladi.`)) return; const r = await A.adminPassword(u.id); showCreds([{ name: u.name, username: r.username, password: r.password }]); }) }, '🔑 Yangi parol'),
-            self ? null : h('button', { class: 'btn ghost', style: 'min-height:38px', onclick: () => act(async () => { await A.adminUpdate(u.id, { active: !u.active }); await screens.admin(); }) }, u.active ? '⛔ Bloklash' : '✅ Faollashtirish')));
+            self ? null : h('button', { class: 'btn ghost', style: 'min-height:38px', onclick: () => act(async () => { await A.adminUpdate(u.id, { active: !u.active }); await screens.adminUsers(); }) }, u.active ? '⛔ Bloklash' : '✅ Faollashtirish')));
       };
       const draw = () => { const t = q.value.trim().toLowerCase(); list.replaceChildren(...users.filter((u) => !t || u.name.toLowerCase().includes(t) || (u.username || '').includes(t)).slice(0, 200).map(row), users.length ? '' : h('p', { class: 'mu' }, "Hali foydalanuvchi yo'q.")); };
       q.addEventListener('input', draw); draw();
-      show(h('div', { class: 'row' }, h('h1', null, 'Foydalanuvchilar'), h('span', { class: 'mu' }, users.length + ' ta')), msg, creds, one, bulk, q, list);
+      show(h('div', { class: 'row' }, h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/admin', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Foydalanuvchilar')), h('span', { class: 'mu' }, users.length + ' ta')), msg, creds, one, bulk, q, list);
       if (pendingCreds) { showCreds(pendingCreds); pendingCreds = null; }
     },
   };

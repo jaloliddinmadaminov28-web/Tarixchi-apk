@@ -70,6 +70,7 @@ async function newSession(env, user) {
   await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, datetime('now','+30 days'))`).bind(await sha256(token), user.id).run();
   return { token, user: { id: user.id, name: user.name, role: user.role, dinor: user.dinor } };
 }
+const ADMIN_TTL = 30 * 60 * 1000;
 const validUsername = (u) => typeof u === 'string' && /^[a-z0-9._-]{3,24}$/.test(u);
 const validPassword = (p) => typeof p === 'string' && p.length >= 6 && p.length <= 72;
 function slugUser(name) {
@@ -124,7 +125,7 @@ async function authUser(req, env) {
   if (!m) return null;
   const th = await sha256(m[1]);
   return env.DB.prepare(
-    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > datetime('now') AND u.active = 1`
+    `SELECT u.*, s.admin_until AS admin_until FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > datetime('now') AND u.active = 1`
   ).bind(th).first();
 }
 // Javoblarni tozalash: takrorlar olib tashlanadi, 1..50 ta, butun sonlar bo'lishi shart
@@ -543,6 +544,34 @@ export default {
       const user = await authUser(req, env);
       if (!user) return json({ error: 'unauthorized' }, 401, h);
 
+
+      // ---------- Admin paneli: alohida parol bilan ochiladi (30 daqiqa) ----------
+      if (path.startsWith('/admin')) {
+        if (user.role !== 'admin') return json({ error: 'forbidden' }, 403, h);
+        const tokHash = await sha256((req.headers.get('Authorization') || '').slice(7));
+        if (path === '/admin/status') return json({ unlocked: user.admin_until > Date.now(), configured: !!env.ADMIN_PANEL_PASSWORD }, 200, h);
+        if (path === '/admin/unlock' && req.method === 'POST') {
+          if (!env.ADMIN_PANEL_PASSWORD) return json({ error: 'not_configured' }, 403, h);
+          const k = 'a:' + user.id;
+          if (await isLocked(env, k, 5)) return json({ error: 'too_many' }, 429, h);
+          const { password } = await req.json();
+          if (typeof password !== 'string' || !same(await sha256(password), await sha256(String(env.ADMIN_PANEL_PASSWORD)))) {
+            await addFail(env, k);
+            return json({ error: 'bad_panel_password' }, 400, h);
+          }
+          await env.DB.batch([
+            env.DB.prepare('DELETE FROM login_fails WHERE k = ?').bind(k),
+            env.DB.prepare('UPDATE sessions SET admin_until = ? WHERE token_hash = ?').bind(Date.now() + ADMIN_TTL, tokHash),
+          ]);
+          return json({ unlocked: true }, 200, h);
+        }
+        if (path === '/admin/lock' && req.method === 'POST') {
+          await env.DB.prepare('UPDATE sessions SET admin_until = NULL WHERE token_hash = ?').bind(tokHash).run();
+          return json({ unlocked: false }, 200, h);
+        }
+        if (!(user.admin_until > Date.now())) return json({ error: 'locked' }, 403, h);
+      }
+
       if (path === '/me') return json({ id: user.id, name: user.name, username: user.username, role: user.role, dinor: user.dinor, streak: user.streak }, 200, h);
 
       if (path === '/auth/logout' && req.method === 'POST') {
@@ -577,7 +606,7 @@ export default {
       if (path === '/voice/tts' && req.method === 'POST') return voiceTts(env, req, user, h);
 
       if (path === '/subjects') {
-        const { results } = await env.DB.prepare('SELECT slug, title, active FROM subjects ORDER BY sort').all();
+        const { results } = await env.DB.prepare('SELECT slug, title, icon, active FROM subjects ORDER BY sort, id').all();
         return json(results, 200, h);
       }
 
@@ -706,6 +735,71 @@ export default {
           accuracy: agg.t ? Math.round((100 * agg.s) / agg.t) : null,
           mistakes: { total: mist.total, due: mist.due }, recent, weak, tx,
         }, 200, h);
+      }
+
+
+      // ---------- Milliy sertifikatga tayyorlov (vaqtli sinov imtihoni) ----------
+      if (path === '/cert/subjects' && req.method === 'GET') {
+        const { results } = await env.DB.prepare(
+          `SELECT s.slug, s.title, s.icon,
+                  (SELECT COUNT(*) FROM questions q JOIN topics t ON t.id = q.topic_id WHERE t.subject_id = s.id) AS questions,
+                  (SELECT MAX(ROUND(100.0 * e.score / e.total)) FROM cert_exams e WHERE e.subject_id = s.id AND e.user_id = ? AND e.submitted = 1 AND e.total > 0) AS best
+           FROM subjects s WHERE s.active = 1 AND s.cert = 1 ORDER BY s.sort, s.id`).bind(user.id).all();
+        return json(results, 200, h);
+      }
+      if (path === '/cert/history' && req.method === 'GET') {
+        const { results } = await env.DB.prepare(
+          `SELECT e.id, s.title AS subject, e.score, e.total, e.created_at FROM cert_exams e JOIN subjects s ON s.id = e.subject_id
+           WHERE e.user_id = ? AND e.submitted = 1 ORDER BY e.id DESC LIMIT 10`).bind(user.id).all();
+        return json(results, 200, h);
+      }
+      if (path === '/cert/start' && req.method === 'POST') {
+        const d = await req.json();
+        const count = Number(d.count);
+        if (typeof d.slug !== 'string' || !Number.isInteger(count) || count < 5 || count > 60) return json({ error: 'bad_request' }, 400, h);
+        const sub = await env.DB.prepare('SELECT id FROM subjects WHERE slug = ? AND active = 1 AND cert = 1').bind(d.slug).first();
+        if (!sub) return json({ error: 'not_found' }, 404, h);
+        const today = await env.DB.prepare(`SELECT COUNT(*) AS c FROM cert_exams WHERE user_id = ? AND created_at > datetime('now','-1 day')`).bind(user.id).first();
+        if (today.c >= 20) return json({ error: 'daily_limit' }, 429, h);
+        const { results: qs } = await env.DB.prepare(
+          `SELECT q.id, q.text, q.options FROM questions q JOIN topics t ON t.id = q.topic_id WHERE t.subject_id = ? ORDER BY RANDOM() LIMIT ?`).bind(sub.id, count).all();
+        if (qs.length < 5) return json({ error: 'not_enough_questions' }, 409, h);
+        const limit = qs.length * 90 * 1000;
+        const r = await env.DB.prepare('INSERT INTO cert_exams (user_id, subject_id, qids, started_ms, limit_ms) VALUES (?, ?, ?, ?, ?)')
+          .bind(user.id, sub.id, JSON.stringify(qs.map((q) => q.id)), Date.now(), limit).run();
+        return json({ id: r.meta.last_row_id, total: qs.length, limit_ms: limit, questions: qs.map((q) => ({ id: q.id, text: q.text, options: JSON.parse(q.options) })) }, 200, h);
+      }
+      m = path.match(/^\/cert\/(\d+)\/submit$/);
+      if (m && req.method === 'POST') {
+        const ex = await env.DB.prepare('SELECT * FROM cert_exams WHERE id = ? AND user_id = ?').bind(Number(m[1]), user.id).first();
+        if (!ex) return json({ error: 'not_found' }, 404, h);
+        if (ex.submitted) return json({ error: 'already_done' }, 409, h);
+        const ids = JSON.parse(ex.qids);
+        const given = dedupe((await req.json()).answers) || [];
+        const chosen = new Map(given.filter((a) => ids.includes(a.qid)).map((a) => [a.qid, a.choice]));
+        const claim = await env.DB.prepare('UPDATE cert_exams SET submitted = 1 WHERE id = ? AND submitted = 0').bind(ex.id).run();
+        if (!claim.meta || claim.meta.changes !== 1) return json({ error: 'already_done' }, 409, h);
+        const { results: qs } = await env.DB.prepare(`SELECT id, text, options, correct, explanation FROM questions WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
+        const by = new Map(qs.map((q) => [q.id, q]));
+        let score = 0;
+        const review = [], stmts = [];
+        for (const id of ids) {
+          const q = by.get(id);
+          if (!q) continue;
+          const ch = chosen.has(id) ? chosen.get(id) : null;
+          const ok = ch === q.correct;
+          if (ok) score++;
+          else stmts.push(env.DB.prepare(
+            `INSERT INTO mistakes (user_id, question_id, box, next_review) VALUES (?, ?, 0, datetime('now','+1 day'))
+             ON CONFLICT(user_id, question_id) DO UPDATE SET wrong_count = wrong_count + 1, box = 0, next_review = datetime('now','+1 day')`).bind(user.id, id));
+          review.push({ qid: id, text: q.text, options: JSON.parse(q.options), chosen: ch, correct: q.correct, ok, explanation: q.explanation });
+        }
+        const total = review.length;
+        stmts.push(env.DB.prepare('UPDATE cert_exams SET score = ?, total = ? WHERE id = ?').bind(score, total, ex.id));
+        stmts.push(streakStmt(env, user.id));
+        await env.DB.batch(stmts);
+        const late = Date.now() > ex.started_ms + ex.limit_ms + 60000;
+        return json({ score, total, pct: total ? Math.round((100 * score) / total) : 0, late, review }, 200, h);
       }
 
       // ---------- Iqtisod: hamyon, Pass Key, reyting ----------
@@ -869,6 +963,41 @@ export default {
         return json({ added: fresh.length, skipped: questions.length - fresh.length }, 200, h);
       }
 
+
+
+      // ---------- Admin: fanlar ----------
+      if (path === '/admin/subjects' && req.method === 'GET') {
+        const { results } = await env.DB.prepare(
+          `SELECT s.id, s.slug, s.title, s.icon, s.active, s.cert,
+                  (SELECT COUNT(*) FROM topics t WHERE t.subject_id = s.id) AS topics,
+                  (SELECT COUNT(*) FROM questions q JOIN topics t ON t.id = q.topic_id WHERE t.subject_id = s.id) AS questions
+           FROM subjects s ORDER BY s.sort, s.id`).all();
+        return json(results, 200, h);
+      }
+      if (path === '/admin/subjects' && req.method === 'POST') {
+        const d = await req.json();
+        const title = typeof d.title === 'string' ? d.title.trim().slice(0, 60) : '';
+        const icon = typeof d.icon === 'string' && d.icon.trim() ? [...d.icon.trim()].slice(0, 4).join('') : '📚';
+        if (title.length < 2) return json({ error: 'bad_request' }, 400, h);
+        let base = title.toLowerCase().replace(/[ʻʼ'‘’`´]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'fan';
+        let slug = base;
+        for (let i = 2; await env.DB.prepare('SELECT 1 FROM subjects WHERE slug = ?').bind(slug).first(); i++) slug = `${base}-${i}`;
+        const r = await env.DB.prepare('INSERT INTO subjects (slug, title, icon, active, sort) VALUES (?, ?, ?, 1, (SELECT COALESCE(MAX(sort), 0) + 1 FROM subjects))').bind(slug, title, icon).run();
+        return json({ id: r.meta.last_row_id, slug, title, icon, active: 1, cert: 0, topics: 0, questions: 0 }, 200, h);
+      }
+      m = path.match(/^\/admin\/subjects\/(\d+)$/);
+      if (m && req.method === 'POST') {
+        const id = Number(m[1]), d = await req.json();
+        const sets = [], vals = [];
+        if (d.title !== undefined) { const t = String(d.title).trim().slice(0, 60); if (t.length < 2) return json({ error: 'bad_request' }, 400, h); sets.push('title = ?'); vals.push(t); }
+        if (d.icon !== undefined) { const ic = [...String(d.icon).trim()].slice(0, 4).join(''); if (!ic) return json({ error: 'bad_request' }, 400, h); sets.push('icon = ?'); vals.push(ic); }
+        if (d.active !== undefined) { sets.push('active = ?'); vals.push(d.active ? 1 : 0); }
+        if (d.cert !== undefined) { sets.push('cert = ?'); vals.push(d.cert ? 1 : 0); }
+        if (!sets.length) return json({ error: 'bad_request' }, 400, h);
+        const r = await env.DB.prepare(`UPDATE subjects SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
+        if (!r.meta || r.meta.changes !== 1) return json({ error: 'not_found' }, 404, h);
+        return json(await env.DB.prepare('SELECT id, slug, title, icon, active, cert FROM subjects WHERE id = ?').bind(id).first(), 200, h);
+      }
 
       // ---------- Admin: foydalanuvchilar ----------
       if (path.startsWith('/admin/users')) {
