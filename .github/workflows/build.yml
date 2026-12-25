@@ -1,5 +1,10 @@
 name: Build APK
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      site_url:
+        description: "Ilova ochadigan sayt manzili (yangi Tarixchi 2.0 uchun standart)"
+        default: "https://tarixchi2.netlify.app"
 permissions:
   contents: write
 jobs:
@@ -15,6 +20,15 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm install
+      - name: Sayt manzilini o'rnatish
+        env:
+          SITE_URL: ${{ inputs.site_url }}
+        run: |
+          node -e "
+          const fs=require('fs'); const u=process.env.SITE_URL||'https://tarixchi2.netlify.app';
+          if(!/^https:\/\/[\w.-]+(\/.*)?$/.test(u)) throw new Error('bad url');
+          const c=JSON.parse(fs.readFileSync('capacitor.config.json','utf8')); c.server={url:u,cleartext:false};
+          fs.writeFileSync('capacitor.config.json',JSON.stringify(c,null,2));"
       - run: npx cap add android
       - name: Block screenshots
         run: |
@@ -32,6 +46,11 @@ jobs:
             }
           }
           EOF
+      - name: Mikrofon ruxsati (AI ustoz ovozi)
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q RECORD_AUDIO "$M" || sed -i 's#<application#<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <application#' "$M"
+          grep -c RECORD_AUDIO "$M"
       - run: npx cap sync android
       - run: cd android && ./gradlew assembleDebug
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk Tarixchi.apk
