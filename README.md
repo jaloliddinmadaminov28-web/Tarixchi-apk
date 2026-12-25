@@ -32,7 +32,7 @@ Telegram orqali kirish kodi saqlangan, lekin o'chirilgan (`TG_LOGIN=1` bilan yoq
 ## Ishga tushirish ro'yxati
 1. Netlify `tarixchi2`: GitHub repo ulangan, Base va Publish directory = `web`, Build command bo'sh; Visitor access (SSO) o'chirilgan.
 2. Cloudflare Worker secretlari: `ADMIN_PASSWORD` (o'zingiz o'ylab toping, uzun bo'lsin), `GEMINI_API_KEY`, ixtiyoriy `ELEVENLABS_API_KEY`.
-3. Saytda login `admin` va `ADMIN_PASSWORD` bilan kiring → birinchi kirishda admin hisobi yaratiladi. Keyin Admin → Foydalanuvchilar'dan o'z parolingizni yangilab olishingiz mumkin (shundan keyin `ADMIN_PASSWORD` kuchini yo'qotadi).
+3. Saytda login `admin` va `ADMIN_PASSWORD` bilan kiring → birinchi kirishda admin hisobi yaratiladi. Profil (👤) sahifasida parolni almashtiring: shundan keyin faqat yangi parol ishlaydi, `ADMIN_PASSWORD` kuchini yo'qotadi.
 4. Admin panelda ustoz yarating (rol: Ustoz) va o'quvchilarni qo'shing.
 5. Ustoz paneli → mavzu yarating → "Savol yuklash" (Excel/CSV). Eski savollar uchun: `node tools/convert-old-topics.mjs topics.json chiqish`.
 6. APK: GitHub → Actions → "Build APK" → Run workflow. Telefonda kirish va mikrofonni sinab ko'ring.
@@ -44,4 +44,4 @@ Telegram orqali kirish kodi saqlangan, lekin o'chirilgan (`TG_LOGIN=1` bilan yoq
 - AI ustoz va ovoz haqiqiy kalitlar bilan hali sinalmagan; ovozning o'zbek tilidagi sifatini tinglab baholang.
 
 ## Testlar
-`cd backend && npm test` (27 ta), `cd web && npm test` (6 ta).
+`cd backend && npm test` (29 ta), `cd web && npm test` (6 ta).
