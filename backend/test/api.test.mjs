@@ -435,3 +435,131 @@ test('ovoz: matn->nutq audio/mpeg qaytaradi, matn tozalanadi va qisqartiriladi, 
     assert.equal((await rawCall(env, '/voice/tts', 'tok2', JSON.stringify({ text: 'ustoz' }), 'application/json')).status, 200);
   } finally { g.restore(); }
 });
+
+// ---- Bellashuv (duel) ----
+function duelSetup() {
+  const s = setup();
+  s.r.exec(`INSERT INTO users (id,tg_id,name,role,dinor,code) VALUES (3,'3','Vali Karimov','student',100,'VALI33'),(4,'4','Gul','student',100,'GUL444'),(5,'5','Sher','student',100,'SHER55');
+            UPDATE users SET dinor = 100, code = 'ALI111' WHERE id = 1;
+            INSERT INTO sessions VALUES ('${sha('tok3')}',3,datetime('now','+1 day')),('${sha('tok4')}',4,datetime('now','+1 day')),('${sha('tok5')}',5,datetime('now','+1 day'));`);
+  const bal = (id) => s.r.prepare('SELECT dinor FROM users WHERE id=?').get(id).dinor;
+  const corrOf = (duelId) => { const ids = JSON.parse(s.r.prepare('SELECT qids FROM duels WHERE id=?').get(duelId).qids); return Object.fromEntries(ids.map((q) => [q, s.r.prepare('SELECT correct FROM questions WHERE id=?').get(q).correct])); };
+  // o'yin: n ta to'g'ri javob beradi
+  const play = async (tok, duelId, nCorrect) => {
+    const qs = await s.call('GET', `/duels/${duelId}/questions`, tok);
+    if (qs.status !== 200) return qs;
+    const c = corrOf(duelId);
+    return s.call('POST', `/duels/${duelId}/submit`, tok, { answers: qs.body.map((q, i) => ({ qid: q.id, choice: i < nCorrect ? c[q.id] : (c[q.id] + 1) % q.options.length })) });
+  };
+  return { ...s, bal, corrOf, play };
+}
+
+test('bellashuv: tekin duel — savollarda to\'g\'ri javob yo\'q, g\'olib ball bo\'yicha, raqib natijasi tugamaguncha yashirin, dinor o\'zgarmaydi', async () => {
+  const { call, play, bal } = duelSetup();
+  const c = await call('POST', '/duels', 'tok1', { topic_id: 1, stake: 0 });
+  assert.equal(c.status, 200);
+  const id = c.body.id;
+  const qs = await call('GET', `/duels/${id}/questions`, 'tok1');
+  assert.equal(qs.body.length, 4); assert.ok(!JSON.stringify(qs.body).includes('correct'));
+  assert.equal((await play('tok1', id, 4)).body.score, 4);
+  assert.equal((await call('GET', `/duels/${id}`, 'tok1')).body.status, 'open');
+  assert.equal((await call('POST', `/duels/${id}/join`, 'tok3')).status, 200);
+  let v = (await call('GET', `/duels/${id}`, 'tok1')).body;
+  assert.equal(v.status, 'active'); assert.equal(v.theirs.done, false); assert.equal(v.opponent, 'Vali K.');
+  const last = await play('tok3', id, 1);
+  assert.equal(last.body.score, 1); assert.equal(last.body.duel.result, 'lose');
+  v = (await call('GET', `/duels/${id}`, 'tok1')).body;
+  assert.equal(v.result, 'win'); assert.equal(v.theirs.score, 1); assert.equal(v.mine.score, 4);
+  assert.equal(bal(1), 100); assert.equal(bal(3), 100);
+});
+
+test('bellashuv: stavka bilan — escrow, g\'olib 2x-1 oladi, pul saqlanadi (faqat komissiya yo\'qoladi), durangda qaytadi', async () => {
+  const { call, play, bal, r } = duelSetup();
+  const id = (await call('POST', '/duels', 'tok1', { topic_id: 1, stake: 25 })).body.id;
+  assert.equal(bal(1), 75);
+  await call('POST', `/duels/${id}/join`, 'tok3'); assert.equal(bal(3), 75);
+  await play('tok1', id, 2); await play('tok3', id, 3);
+  assert.equal(bal(3), 75 + 49); assert.equal(bal(1), 75);
+  assert.equal(200 - (bal(1) + bal(3)), 1);
+  const txs = r.prepare("SELECT reason, amount FROM wallet_tx WHERE reason LIKE 'duel:%' ORDER BY id").all().map((x) => `${x.reason}:${x.amount}`);
+  assert.deepEqual(txs, ['duel:stake:-25', 'duel:stake:-25', 'duel:win:49']);
+  // dinor reytingga ta'sir qilmaydi
+  assert.equal((await call('GET', '/leaderboard?period=all', 'tok3')).body.me.pts, 0);
+  // durang: vaqt ham teng bo'lsa stavkalar qaytadi
+  const realNow = Date.now; Date.now = () => 1_800_000_000_000;
+  try {
+    const d2 = (await call('POST', '/duels', 'tok4', { topic_id: 1, stake: 10 })).body.id;
+    await call('POST', `/duels/${d2}/join`, 'tok5');
+    await play('tok4', d2, 2); const fin = await play('tok5', d2, 2);
+    assert.equal(fin.body.duel.result, 'draw');
+    assert.equal(bal(4), 100); assert.equal(bal(5), 100);
+  } finally { Date.now = realNow; }
+});
+
+test('bellashuv: mablag\' yetmasa, ikki marta qo\'shilish, o\'z duelini olish, taklif, to\'liq bo\'lmagan holatlar', async () => {
+  const { call, play, bal, r } = duelSetup();
+  r.exec('UPDATE users SET dinor = 5 WHERE id = 4');
+  assert.equal((await call('POST', '/duels', 'tok4', { topic_id: 1, stake: 10 })).body.error, 'insufficient_funds');
+  assert.equal(r.prepare('SELECT COUNT(*) n FROM duels').get().n, 0); assert.equal(bal(4), 5);
+  assert.equal((await call('POST', '/duels', 'tok1', { topic_id: 1, stake: 7 })).status, 400);
+  assert.equal((await call('POST', '/duels', 'tok1', { topic_id: 2, stake: 0 })).status, 403); // yopiq mavzu
+  assert.equal((await call('POST', '/duels', 'tok2', { topic_id: 1 })).status, 403); // ustoz
+  assert.equal((await call('POST', '/duels', null, { topic_id: 1 })).status, 401);
+  const id = (await call('POST', '/duels', 'tok1', { topic_id: 1, stake: 10, to: 'vali33' })).body.id;
+  assert.equal((await call('POST', `/duels/${id}/join`, 'tok1')).body.error, 'cannot_send_to_self');
+  assert.equal((await call('POST', `/duels/${id}/join`, 'tok5')).body.error, 'not_invited');
+  assert.equal((await call('POST', `/duels/${id}/join`, 'tok4')).body.error, 'not_invited'); // 4-foydalanuvchi ham taklif qilinmagan
+  assert.equal((await call('POST', `/duels/${id}/join`, 'tok3')).status, 200);
+  assert.equal((await call('POST', `/duels/${id}/join`, 'tok3')).status, 200); // takroriy bosish: xato emas, qayta yechilmaydi
+  assert.equal(bal(3), 90); // ikki marta yechilmadi
+  assert.equal((await call('GET', `/duels/${id}`, 'tok5')).status, 404); // begona ko'ra olmaydi
+  assert.equal((await call('POST', `/duels/${id}/submit`, 'tok1', { answers: [{ qid: 1, choice: 0 }] })).status, 409); // savol olinmagan
+  assert.equal((await play('tok1', id, 4)).status, 200);
+  assert.equal((await play('tok1', id, 4)).status, 409); // ikkinchi marta o'ynab bo'lmaydi
+  assert.equal((await call('GET', `/duels/${id}/questions`, 'tok1')).status, 409);
+  // qo'shilishga mablag' yetmaydi
+  const id2 = (await call('POST', '/duels', 'tok1', { topic_id: 1, stake: 50 })).body.id;
+  assert.equal((await call('POST', `/duels/${id2}/join`, 'tok4')).body.error, 'insufficient_funds');
+  assert.equal(r.prepare('SELECT status FROM duels WHERE id=?').get(id2).status, 'open'); assert.equal(bal(4), 5);
+  // 3 tadan ortiq ochiq duel yaratib bo'lmaydi
+  await call('POST', '/duels', 'tok1', { topic_id: 1 }); await call('POST', '/duels', 'tok1', { topic_id: 1 });
+  assert.equal((await call('POST', '/duels', 'tok1', { topic_id: 1 })).body.error, 'too_many_open');
+});
+
+test('bellashuv: ro\'yxat va muddat — ochiq chaqiriqlar, 24 soatdan keyin bekor/stavka qaytishi, o\'ynamagan texnik mag\'lub', async () => {
+  const { call, play, bal, r } = duelSetup();
+  const a = (await call('POST', '/duels', 'tok1', { topic_id: 1, stake: 10 })).body.id;
+  const b = (await call('POST', '/duels', 'tok3', { topic_id: 1, stake: 0, to: 'GUL444' })).body.id;
+  const l1 = (await call('GET', '/duels', 'tok4')).body;
+  assert.deepEqual(l1.open.map((x) => [x.id, x.creator, x.stake]).sort(), [[a, 'Ali', 10], [b, 'Vali K.', 0]].sort());
+  const l5 = (await call('GET', '/duels', 'tok5')).body;
+  assert.deepEqual(l5.open.map((x) => x.id), [a]); // b faqat Gul uchun
+  assert.deepEqual((await call('GET', '/duels', 'tok1')).body.open, []); // o'z duellari va boshqaga taklif qilinganlari ko'rinmaydi
+  // muddat: 24 soatdan oshgan ochiq duel bekor bo'ladi, stavka qaytadi
+  r.exec(`UPDATE duels SET created_ms = created_ms - 90000000 WHERE id = ${a}`);
+  assert.equal(bal(1), 90);
+  const after = (await call('GET', '/duels', 'tok1')).body;
+  assert.equal(after.mine.find((x) => x.id === a).result, 'expired'); assert.equal(bal(1), 100);
+  assert.deepEqual((await call('GET', '/duels', 'tok5')).body.open.map((x) => x.id), []);
+  assert.equal((await call('POST', `/duels/${a}/join`, 'tok5')).status, 409);
+  // faol duelda faqat bittasi o'ynagan: 24 soatdan keyin o'ynagan g'olib, o'ynamagan stavkasini yo'qotadi
+  const c = (await call('POST', '/duels', 'tok4', { topic_id: 1, stake: 25 })).body.id;
+  await call('POST', `/duels/${c}/join`, 'tok5'); await play('tok4', c, 1);
+  r.exec(`UPDATE duels SET joined_ms = joined_ms - 90000000 WHERE id = ${c}`);
+  const res = (await call('GET', '/duels', 'tok5')).body.mine.find((x) => x.id === c);
+  assert.equal(res.result, 'lose'); assert.equal(bal(5), 75); assert.equal(bal(4), 75 + 49);
+  // ikkalasi ham o'ynamasa — qaytariladi
+  const d = (await call('POST', '/duels', 'tok3', { topic_id: 1, stake: 10 })).body.id;
+  await call('POST', `/duels/${d}/join`, 'tok1');
+  r.exec(`UPDATE duels SET joined_ms = joined_ms - 90000000 WHERE id = ${d}`);
+  const bothNo = (await call('GET', '/duels', 'tok1')).body.mine.find((x) => x.id === d);
+  assert.equal(bothNo.result, 'draw'); assert.equal(bal(1), 100); assert.equal(bal(3), 100 - 0 + 0);
+});
+
+test('bellashuv: bir vaqtda ikki kishi qo\'shilsa — faqat bittasi, pul ikki marta yechilmaydi', async () => {
+  const { call, bal } = duelSetup();
+  const id = (await call('POST', '/duels', 'tok1', { topic_id: 1, stake: 10 })).body.id;
+  const res = await Promise.all([call('POST', `/duels/${id}/join`, 'tok3'), call('POST', `/duels/${id}/join`, 'tok4')]);
+  assert.deepEqual(res.map((x) => x.status).sort(), [200, 409]);
+  assert.equal(bal(3) + bal(4), 190); assert.equal(bal(1), 90);
+});

@@ -30,6 +30,13 @@
     stats: () => call('/me/stats'),
     mistakes: () => call('/mistakes'),
     mistakesSubmit: (answers) => call('/mistakes/submit', { method: 'POST', body: JSON.stringify({ answers }) }),
+    duelTopics: () => call('/duels/topics'),
+    duels: () => call('/duels'),
+    createDuel: (topic_id, stake, to) => call('/duels', { method: 'POST', body: JSON.stringify({ topic_id, stake, to: to || undefined }) }),
+    joinDuel: (id) => call(`/duels/${id}/join`, { method: 'POST' }),
+    duel: (id) => call(`/duels/${id}`),
+    duelQuestions: (id) => call(`/duels/${id}/questions`),
+    duelSubmit: (id, answers) => call(`/duels/${id}/submit`, { method: 'POST', body: JSON.stringify({ answers }) }),
     tutor: (message, topic_id, history) => call('/tutor', { method: 'POST', body: JSON.stringify({ message, topic_id: topic_id || undefined, history }) }),
     tutorLeft: () => call('/tutor/left'),
     stt: async (blob) => {

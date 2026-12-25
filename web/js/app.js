@@ -20,6 +20,7 @@
   const loading = () => show(h('p', { class: 'mu' }, 'Yuklanmoqda…'));
   const fail = () => show(h('p', null, 'Xatolik yuz berdi.'), h('a', { class: 'btn', href: '#/' }, 'Bosh sahifaga'));
   const ERR = { insufficient_funds: "Dinor yetarli emas", recipient_not_found: 'Bunday kodli foydalanuvchi topilmadi', cannot_send_to_self: "O'zingizga yubora olmaysiz",
+    taken: "Bu chaqiriqni boshqa o'yinchi qabul qildi", not_invited: 'Bu chaqiriq boshqa o\'yinchi uchun', too_many_open: "Ochiq chaqiriqlar 3 tadan oshmasin", not_enough_questions: "Bu mavzuda savol yetarli emas", cannot_play: "Bu bellashuvda hozir o'ynab bo'lmaydi", students_only: "Bellashuv faqat o'quvchilar uchun",
     daily_limit: "Bugungi limit tugadi. Ertaga davom etamiz!", tutor_unavailable: 'AI ustoz hozircha ishlamayapti.', tutor_failed: "AI ustoz javob bera olmadi. Birozdan keyin urinib ko'ring.",
     voice_unavailable: 'Ovozli rejim hali yoqilmagan.', voice_failed: 'Ovoz ishlamadi. Qayta urinib ko\'ring.', no_speech: 'Ovoz eshitilmadi. Yana gapirib ko\'ring.', audio_too_long: 'Yozuv juda uzun. Qisqaroq gapiring.',
     bad_amount: "Miqdor 1 dan 1000 gacha butun son bo'lishi kerak", already_unlocked: 'Bu mavzu allaqachon ochiq', locked: 'Mavzu qulflangan' };
@@ -35,7 +36,9 @@
   function setNav(active) {
     $nav.hidden = !active;
     if (!active) return;
-    const items = [['#/', 'Bosh', 'home'], ['#/subjects', 'Fanlar', 'subjects'], ['#/tutor', 'AI ustoz', 'tutor'], ['#/results', 'Natijalar', 'results']];
+    const items = [['#/', 'Bosh', 'home'], ['#/subjects', 'Fanlar', 'subjects']];
+    if (!isTeacher()) items.push(['#/duels', 'Bellashuv', 'duels']);
+    items.push(['#/tutor', 'AI ustoz', 'tutor'], ['#/results', 'Natijalar', 'results']);
     if (isTeacher()) items.push(['#/teacher', 'Ustoz', 'teacher']);
     $nav.replaceChildren(...items.map(([href, label, key]) => h('a', { href, 'aria-current': key === active ? 'page' : false }, label)));
   }
@@ -46,7 +49,7 @@
 
   // Umumiy test dvigateli: savollarni birma-bir ko'rsatadi, javoblarni yig'ib serverga yuboradi.
   // To'g'ri javob test davomida ko'rsatilmaydi (server yakunda tekshiradi).
-  function runQuiz(qs, submit, exitHref) {
+  function runQuiz(qs, submit, exitHref, after) {
     const answers = []; let i = 0;
     const render = () => {
       const q = qs[i]; let picked = null;
@@ -57,7 +60,7 @@
         const next = h('button', { class: 'btn', style: 'margin-top:8px', onclick: async (e) => {
           if (++i < qs.length) return render();
           e.target.disabled = true; loading();
-          try { const r = await submit(answers); last = { ...r, kind: exitHref === '#/results' ? 'mistakes' : 'test' }; route('#/result'); } catch (err) { fail(); }
+          try { const r = await submit(answers); if (after) return after(r); last = { ...r, kind: exitHref === '#/results' ? 'mistakes' : 'test' }; route('#/result'); } catch (err) { fail(); }
         } }, i + 1 < qs.length ? 'Keyingi savol' : 'Yakunlash');
         $app.querySelector('main').append(next); next.focus();
       } }, o));
@@ -76,6 +79,7 @@
         h('div', { class: 'row' }, h('div', null, h('div', { class: 'mu' }, 'Assalomu alaykum,'), h('h1', null, me.name)),
           h('div', { class: 'row', style: 'gap:8px' }, themeBtn(), h('a', { class: 'pill', href: '#/wallet', 'aria-label': 'Hamyon, balans ' + me.dinor }, '🪙 ' + me.dinor))),
         A.demo && h('div', { class: 'note' }, 'Demo rejim: ma\'lumotlar namunaviy.'),
+        isTeacher() ? null : h('a', { class: 'card', href: '#/duels' }, h('span', { class: 'ico' }, '⚔️'), h('span', { class: 'grow' }, h('b', null, 'Bellashuv'), h('div', { class: 'mu' }, 'Do\'st bilan bilim poygasi, stavka bilan'))),
         h('section', { class: 'hero' }, h('span', { class: 'mu', style: 'color:#fff;opacity:.8' }, 'BUGUNGI REJA'),
           h('p', { style: 'margin:0;font-size:18px;font-weight:600' }, first ? `${first.title}: yangi mavzuni boshlang` : 'Fan tanlang'),
           h('a', { class: 'btn gold', href: first ? `#/subject/${first.slug}` : '#/subjects' }, 'Davom etish')),
@@ -154,6 +158,78 @@
         h('a', { class: r.kind === 'mistakes' ? 'btn ghost' : 'btn', href: r.kind === 'mistakes' ? '#/results' : '#/subjects' }, r.kind === 'mistakes' ? 'Natijalarga' : 'Fanlarga qaytish'),
         r.kind !== 'mistakes' && r.review.some((x) => !x.ok) ? h('a', { class: 'btn gold', href: '#/tutor/' + (r.topicId || '') }, '🤖 AI ustoz bilan maslahatlashish') : null,
         r.kind !== 'mistakes' && r.review.some((x) => !x.ok) ? h('a', { class: 'btn ghost', href: '#/results' }, 'Xatolar daftari') : null);
+    },
+    async duels() {
+      if (isTeacher()) return route('#/');
+      setNav('duels'); loading();
+      const r = await A.duels();
+      const sec = (t) => h('h2', null, t);
+      const stakeTxt = (n) => (n ? `🪙 ${n} dinor` : 'Do\'stona (dinorsiz)');
+      const status = (d) => d.result === 'win' ? `🏆 G'alaba +${d.prize}` : d.result === 'lose' ? '❌ Mag\'lubiyat' : d.result === 'draw' ? '🤝 Durang' : d.result === 'expired' ? '⌛ Muddati tugadi'
+        : d.can_play ? '▶️ Sizning navbatingiz' : d.status === 'open' ? '⏳ Raqib kutilmoqda' : '⏳ Raqib o\'ynayapti';
+      show(h('div', { class: 'row' }, h('h1', null, '⚔️ Bellashuv'), h('a', { class: 'pill', href: '#/wallet' }, '🪙 ' + r.dinor)),
+        h('p', { class: 'mu', style: 'margin:0' }, "Bir xil 5 ta savol: ko'p to'g'ri javob bergan yutadi, teng bo'lsa tezroq javob bergan. Stavka bo'lsa g'olib ikkalasini oladi (1 dinor komissiya)."),
+        h('a', { class: 'btn gold', href: '#/duel-new' }, '＋ Yangi bellashuv'),
+        r.open.length ? sec('Chaqiriqlar') : null,
+        r.open.map((o) => h('div', { class: 'card', style: 'flex-wrap:wrap' }, h('span', { class: 'ico' }, '⚔️'),
+          h('span', { class: 'grow' }, h('b', null, o.creator), h('div', { class: 'mu' }, `${o.topic} · ${stakeTxt(o.stake)}`)),
+          h('button', { class: 'btn', style: 'min-height:40px', onclick: async (e) => {
+            e.currentTarget.disabled = true;
+            try { await A.joinDuel(o.id); location.hash = '#/duel/' + o.id; } catch (err) { alert(errText(err)); route(); }
+          } }, 'Qabul qilish'))),
+        sec('Mening bellashuvlarim'),
+        r.mine.length ? r.mine.map((d) => h('a', { class: 'card', href: '#/duel/' + d.id, style: d.can_play ? 'border-color:var(--gold)' : '' }, h('span', { class: 'ico' }, d.result === 'win' ? '🏆' : '⚔️'),
+          h('span', { class: 'grow' }, h('b', null, d.opponent ? 'Raqib: ' + d.opponent : 'Raqib kutilmoqda'), h('div', { class: 'mu' }, `${d.topic} · ${stakeTxt(d.stake)}`), h('div', null, status(d)))))
+          : h('p', { class: 'mu' }, 'Hali bellashuv yo\'q. Birinchisini boshlang!'));
+    },
+    async duelnew() {
+      if (isTeacher()) return route('#/');
+      setNav('duels'); loading();
+      const [topics, w] = await Promise.all([A.duelTopics(), A.duels()]);
+      if (!topics.length) return show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/duels', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Yangi bellashuv')),
+        h('p', { class: 'mu' }, "Bellashuv uchun kamida 3 ta savoli bor ochiq mavzu kerak. Avval biror mavzuda test yeching."));
+      let stake = 0;
+      const sel = h('select', { class: 'opt', 'aria-label': 'Mavzu' }, topics.map((t) => h('option', { value: t.id }, `${t.subject}: ${t.title}`)));
+      const code = h('input', { class: 'opt', placeholder: "Do'st kodi (ixtiyoriy)", maxlength: 8, style: 'text-transform:uppercase', 'aria-label': "Do'st kodi" });
+      const chips = [0, 10, 25, 50].map((n) => h('button', { class: n === 0 ? 'btn' : 'btn ghost', style: 'min-height:42px;flex:1', 'aria-pressed': n === 0 ? 'true' : 'false', disabled: n > w.dinor,
+        onclick: () => { stake = n; chips.forEach((c, i) => { const on = [0, 10, 25, 50][i] === n; c.className = on ? 'btn' : 'btn ghost'; c.setAttribute('aria-pressed', on ? 'true' : 'false'); }); } }, n ? n + '🪙' : 'Tekin'));
+      show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/duels', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Yangi bellashuv')),
+        h('label', null, 'Mavzu'), sel, h('label', null, 'Stavka'), h('div', { class: 'row', style: 'gap:8px' }, chips),
+        h('p', { class: 'mu', style: 'margin:0' }, `Hamyoningizda ${w.dinor} dinor. Stavka darrov yechiladi; raqib topilmasa 24 soatdan keyin qaytadi.`),
+        h('label', null, "Do'stni chaqirish"), code,
+        h('button', { class: 'btn', onclick: async (e) => {
+          e.currentTarget.disabled = true;
+          try { const r = await A.createDuel(Number(sel.value), stake, code.value.trim()); location.hash = '#/duel/' + r.id; }
+          catch (err) { e.currentTarget.disabled = false; alert(errText(err)); }
+        } }, 'Chaqiriq yuborish'));
+    },
+    async duel(id) {
+      if (isTeacher()) return route('#/');
+      setNav('duels'); loading();
+      const d = await A.duel(id);
+      const back = h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/duels', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Bellashuv'));
+      const sec = (n) => (n == null ? '—' : (n / 1000).toFixed(1) + ' s');
+      const info = h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch' }, h('b', null, `${d.subject}: ${d.topic}`),
+        h('div', { class: 'mu' }, `${d.total} ta savol · ${d.stake ? d.stake + ' dinor stavka · g\'olibga ' + d.prize : 'dinorsiz (do\'stona)'}`), d.opponent ? h('div', null, 'Raqib: ' + d.opponent) : h('div', { class: 'mu' }, 'Raqib hali qo\'shilmagan'));
+      if (d.can_play) {
+        return show(back, info, h('p', { class: 'mu', style: 'margin:0' }, d.started ? "Siz allaqachon boshlagansiz: vaqt ketmoqda!" : 'Boshlaganingizda vaqt hisoblana boshlaydi. Tez va to\'g\'ri javob bering.'),
+          h('button', { class: 'btn gold', onclick: async (e) => {
+            e.currentTarget.disabled = true; loading();
+            try {
+              const qs = await A.duelQuestions(id);
+              setNav(null);
+              runQuiz(qs, (answers) => A.duelSubmit(id, answers), '#/duels', () => screens.duel(id));
+            } catch (err) { alert(errText(err)); screens.duel(id); }
+          } }, d.started ? 'Davom etish' : '▶️ Boshlash'));
+      }
+      const res = d.result;
+      show(back, info,
+        res ? h('section', { class: 'hero' }, h('div', { style: 'font-size:34px;font-weight:700' }, res === 'win' ? '🏆 G\'alaba!' : res === 'lose' ? 'Mag\'lubiyat' : res === 'draw' ? '🤝 Durang' : '⌛ Muddati tugadi'),
+            res === 'win' && d.stake ? h('div', null, `+${d.prize} dinor hamyoningizda`) : res === 'draw' || res === 'expired' ? h('div', null, d.stake ? 'Stavkangiz qaytarildi.' : '') : h('div', null, d.stake ? `Stavka (${d.stake} dinor) raqibga ketdi.` : 'Keyingisida omad!'))
+            : h('div', { class: 'note' }, d.mine.done ? "Natijangiz saqlandi. Raqib o'ynagach natija shu yerda chiqadi." : 'Raqib qo\'shilishini kuting.'),
+        d.mine.done ? h('div', { class: 'card' }, h('span', { class: 'grow' }, h('b', null, 'Siz'), h('div', { class: 'mu' }, `${d.mine.score}/${d.total} · ${sec(d.mine.ms)}`)),
+          d.theirs.score != null ? h('span', { class: 'grow' }, h('b', null, d.opponent || 'Raqib'), h('div', { class: 'mu' }, `${d.theirs.score}/${d.total} · ${sec(d.theirs.ms)}`)) : null) : null,
+        h('a', { class: 'btn', href: '#/duels' }, 'Bellashuvlarga qaytish'));
     },
     async tutor(topicId) {
       setNav('tutor');
@@ -374,6 +450,7 @@
       s.setAttribute('data-onauth', 'onTelegramAuth(user)'); s.setAttribute('data-request-access', 'write'); w.append(s);
     },
   };
+  screens['duel-new'] = screens.duelnew;
   function subjectCard(s) {
     const body = [h('span', { class: 'ico' }, s.icon || ICON[s.slug] || '📚'), h('b', null, s.title), s.active ? null : h('span', { class: 'mu' }, 'Tez orada')];
     return s.active ? h('a', { class: 'card', href: `#/subject/${s.slug}` }, body) : h('div', { class: 'card locked', 'aria-disabled': 'true' }, body);

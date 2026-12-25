@@ -236,6 +236,188 @@ async function voiceTts(env, req, user, h) {
   } catch (e) { await release(); return json({ error: 'voice_failed' }, 502, h); }
 }
 
+// ---- Bellashuv: 1:1 asinxron duel (bir xil 5 ta savol, ball keyin vaqt bo'yicha g'olib) ----
+const DUEL_STAKES = [0, 10, 25, 50];
+const DUEL_Q = 5, DUEL_MIN_Q = 3, DUEL_TTL = 24 * 3600 * 1000, DUEL_MAX_OPEN = 3;
+
+function duelWinner(d) {
+  if (d.c_score > d.o_score) return d.creator_id;
+  if (d.o_score > d.c_score) return d.opponent_id;
+  if (d.c_ms < d.o_ms) return d.creator_id;
+  if (d.o_ms < d.c_ms) return d.opponent_id;
+  return null; // durang
+}
+// Duelni yopadi va stavkani taqsimlaydi. Faqat bir marta ishlaydi (status/paid_out darvozasi).
+async function finishDuel(env, id, winnerId, newStatus) {
+  const d = await env.DB.prepare('SELECT * FROM duels WHERE id = ?').bind(id).first();
+  if (!d || (d.status !== 'open' && d.status !== 'active')) return;
+  const gate = `EXISTS (SELECT 1 FROM duels WHERE id = ? AND status = ? AND paid_out = 0)`;
+  const st = [env.DB.prepare(`UPDATE duels SET status = ?, winner_id = ?, finished_at = ? WHERE id = ? AND status IN ('open','active') AND paid_out = 0`).bind(newStatus, winnerId, Date.now(), id)];
+  const credit = (uid, amount, reason) => {
+    st.push(env.DB.prepare(`UPDATE users SET dinor = dinor + ? WHERE id = ? AND ${gate}`).bind(amount, uid, id, newStatus));
+    st.push(env.DB.prepare(`INSERT INTO wallet_tx (user_id, amount, reason) SELECT ?, ?, ? WHERE ${gate}`).bind(uid, amount, reason, id, newStatus));
+  };
+  if (d.stake > 0) {
+    if (winnerId) credit(winnerId, 2 * d.stake - FEE, 'duel:win');
+    else { credit(d.creator_id, d.stake, 'duel:refund'); if (d.opponent_id) credit(d.opponent_id, d.stake, 'duel:refund'); }
+  }
+  st.push(env.DB.prepare(`UPDATE duels SET paid_out = 1 WHERE id = ? AND status = ? AND paid_out = 0`).bind(id, newStatus));
+  await env.DB.batch(st);
+}
+// 24 soatdan oshgan duellar: ochiq -> bekor (stavka qaytadi); faol -> o'ynamagan texnik mag'lub, ikkalasi ham o'ynamagan bo'lsa qaytariladi
+async function settleStale(env, uid) {
+  const cutoff = Date.now() - DUEL_TTL;
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM duels WHERE (creator_id = ? OR opponent_id = ?) AND ((status = 'open' AND created_ms < ?) OR (status = 'active' AND joined_ms < ?))`
+  ).bind(uid, uid, cutoff, cutoff).all();
+  for (const d of results) {
+    if (d.status === 'open') await finishDuel(env, d.id, null, 'expired');
+    else {
+      const c = d.c_score != null, o = d.o_score != null;
+      await finishDuel(env, d.id, c && !o ? d.creator_id : o && !c ? d.opponent_id : c && o ? duelWinner(d) : null, 'done');
+    }
+  }
+}
+async function duelView(env, d, uid) {
+  const side = d.creator_id === uid ? 'c' : 'o';
+  const other = await env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(side === 'c' ? d.opponent_id || 0 : d.creator_id).first();
+  const t = await env.DB.prepare('SELECT t.title, s.title AS subject FROM topics t JOIN subjects s ON s.id = t.subject_id WHERE t.id = ?').bind(d.topic_id).first();
+  const mine = d[side + '_score'] != null, theirs = d[(side === 'c' ? 'o' : 'c') + '_score'] != null, fin = d.status === 'done';
+  const canPlay = !mine && (side === 'c' ? d.status === 'open' || d.status === 'active' : d.status === 'active');
+  return {
+    id: d.id, topic: t ? t.title : '', subject: t ? t.subject : '', stake: d.stake, status: d.status, total: JSON.parse(d.qids).length,
+    opponent: other ? shortName(other.name) : null, can_play: canPlay, started: d[side + '_start'] != null,
+    mine: { done: mine, score: mine ? d[side + '_score'] : null, ms: mine ? d[side + '_ms'] : null },
+    theirs: { done: theirs, score: fin && theirs ? d[(side === 'c' ? 'o' : 'c') + '_score'] : null, ms: fin && theirs ? d[(side === 'c' ? 'o' : 'c') + '_ms'] : null },
+    result: fin ? (d.winner_id == null ? 'draw' : d.winner_id === uid ? 'win' : 'lose') : d.status === 'expired' ? 'expired' : null,
+    prize: d.stake > 0 ? 2 * d.stake - FEE : 0,
+    expires_at: d.status === 'open' ? d.created_ms + DUEL_TTL : d.status === 'active' ? d.joined_ms + DUEL_TTL : null,
+  };
+}
+async function duelsRoute(env, req, user, path, h) {
+  if (user.role !== 'student') return json({ error: 'students_only' }, 403, h);
+  const now = Date.now();
+
+  if (path === '/duels/topics' && req.method === 'GET') {
+    const { results: subs } = await env.DB.prepare(`SELECT DISTINCT s.id, s.title FROM subjects s JOIN topics t ON t.subject_id = s.id WHERE s.active = 1`).all();
+    const out = [];
+    for (const s of subs) {
+      const { results: cnt } = await env.DB.prepare(`SELECT t.id, COUNT(q.id) AS n FROM topics t LEFT JOIN questions q ON q.topic_id = t.id WHERE t.subject_id = ? GROUP BY t.id`).bind(s.id).all();
+      const n = Object.fromEntries(cnt.map((x) => [x.id, x.n]));
+      for (const t of await topicsFor(env, user, s.id)) if (t.unlocked && (n[t.id] || 0) >= DUEL_MIN_Q) out.push({ id: t.id, title: t.title, subject: s.title });
+    }
+    return json(out, 200, h);
+  }
+
+  if (path === '/duels' && req.method === 'GET') {
+    await settleStale(env, user.id);
+    const { results: mine } = await env.DB.prepare(`SELECT * FROM duels WHERE creator_id = ? OR opponent_id = ? ORDER BY id DESC LIMIT 20`).bind(user.id, user.id).all();
+    const { results: open } = await env.DB.prepare(
+      `SELECT d.id, d.topic_id, d.stake, d.created_ms, u.name AS creator, t.title, s.title AS subject FROM duels d JOIN users u ON u.id = d.creator_id JOIN topics t ON t.id = d.topic_id JOIN subjects s ON s.id = t.subject_id
+       WHERE d.status = 'open' AND d.opponent_id IS NULL AND d.creator_id <> ? AND (d.invited_id IS NULL OR d.invited_id = ?) AND d.created_ms > ? ORDER BY d.id DESC LIMIT 20`).bind(user.id, user.id, now - DUEL_TTL).all();
+    const openOk = [];
+    for (const o of open) if (await isUnlocked(env, user, o.topic_id)) openOk.push({ id: o.id, creator: shortName(o.creator), topic: o.title, subject: o.subject, stake: o.stake });
+    const fresh = await env.DB.prepare('SELECT dinor FROM users WHERE id = ?').bind(user.id).first();
+    return json({ dinor: fresh.dinor, mine: await Promise.all(mine.map((d) => duelView(env, d, user.id))), open: openOk }, 200, h);
+  }
+
+  if (path === '/duels' && req.method === 'POST') {
+    const b = await req.json();
+    const topicId = Number(b.topic_id), stake = b.stake === undefined ? 0 : b.stake;
+    if (!Number.isInteger(topicId) || !DUEL_STAKES.includes(stake)) return json({ error: 'bad_request' }, 400, h);
+    if (!(await env.DB.prepare('SELECT id FROM topics WHERE id = ?').bind(topicId).first())) return json({ error: 'not_found' }, 404, h);
+    if (!(await isUnlocked(env, user, topicId))) return json({ error: 'locked' }, 403, h);
+    let invited = null;
+    if (b.to) {
+      const f = await env.DB.prepare(`SELECT id FROM users WHERE code = ? AND role = 'student'`).bind(String(b.to).trim().toUpperCase()).first();
+      if (!f) return json({ error: 'recipient_not_found' }, 404, h);
+      if (f.id === user.id) return json({ error: 'cannot_send_to_self' }, 400, h);
+      invited = f.id;
+    }
+    const open = await env.DB.prepare(`SELECT COUNT(*) AS n FROM duels WHERE creator_id = ? AND status = 'open'`).bind(user.id).first();
+    if (open.n >= DUEL_MAX_OPEN) return json({ error: 'too_many_open' }, 409, h);
+    const { results: qs } = await env.DB.prepare('SELECT id FROM questions WHERE topic_id = ? ORDER BY RANDOM() LIMIT ?').bind(topicId, DUEL_Q).all();
+    if (qs.length < DUEL_MIN_Q) return json({ error: 'not_enough_questions' }, 409, h);
+    const ref = randomCode(16);
+    const paid = `EXISTS (SELECT 1 FROM duels WHERE ref = ? AND c_paid = 0)`;
+    const st = [env.DB.prepare(`INSERT INTO duels (ref, topic_id, creator_id, invited_id, stake, qids, created_ms) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT dinor FROM users WHERE id = ?) >= ?`)
+      .bind(ref, topicId, user.id, invited, stake, JSON.stringify(qs.map((q) => q.id)), now, user.id, stake)];
+    if (stake > 0) {
+      st.push(env.DB.prepare(`UPDATE users SET dinor = dinor - ? WHERE id = ? AND ${paid}`).bind(stake, user.id, ref));
+      st.push(env.DB.prepare(`INSERT INTO wallet_tx (user_id, amount, reason) SELECT ?, ?, 'duel:stake' WHERE ${paid}`).bind(user.id, -stake, ref));
+    }
+    st.push(env.DB.prepare(`UPDATE duels SET c_paid = 1 WHERE ref = ? AND c_paid = 0`).bind(ref));
+    await env.DB.batch(st);
+    const d = await env.DB.prepare('SELECT id FROM duels WHERE ref = ?').bind(ref).first();
+    if (!d) return json({ error: 'insufficient_funds' }, 400, h);
+    return json({ id: d.id }, 200, h);
+  }
+
+  const m = path.match(/^\/duels\/(\d+)(?:\/(join|questions|submit))?$/);
+  if (!m) return json({ error: 'not_found' }, 404, h);
+  const id = Number(m[1]), act = m[2];
+  await settleStale(env, user.id);
+  let d = await env.DB.prepare('SELECT * FROM duels WHERE id = ?').bind(id).first();
+  if (!d) return json({ error: 'not_found' }, 404, h);
+
+  if (act === 'join' && req.method === 'POST') {
+    if (!(await isUnlocked(env, user, d.topic_id))) return json({ error: 'locked' }, 403, h);
+    const paid = `EXISTS (SELECT 1 FROM duels WHERE id = ? AND opponent_id = ? AND o_paid = 0 AND status = 'active')`;
+    const st = [env.DB.prepare(
+      `UPDATE duels SET opponent_id = ?, status = 'active', joined_ms = ? WHERE id = ? AND status = 'open' AND opponent_id IS NULL AND creator_id <> ? AND (invited_id IS NULL OR invited_id = ?) AND created_ms > ? AND (SELECT dinor FROM users WHERE id = ?) >= stake`
+    ).bind(user.id, now, id, user.id, user.id, now - DUEL_TTL, user.id)];
+    if (d.stake > 0) {
+      st.push(env.DB.prepare(`UPDATE users SET dinor = dinor - ? WHERE id = ? AND ${paid}`).bind(d.stake, user.id, id, user.id));
+      st.push(env.DB.prepare(`INSERT INTO wallet_tx (user_id, amount, reason) SELECT ?, ?, 'duel:stake' WHERE ${paid}`).bind(user.id, -d.stake, id, user.id));
+    }
+    st.push(env.DB.prepare(`UPDATE duels SET o_paid = 1 WHERE id = ? AND opponent_id = ? AND o_paid = 0`).bind(id, user.id));
+    await env.DB.batch(st);
+    d = await env.DB.prepare('SELECT * FROM duels WHERE id = ?').bind(id).first();
+    if (d.opponent_id !== user.id) {
+      if (d.creator_id === user.id) return json({ error: 'cannot_send_to_self' }, 400, h);
+      if (d.status !== 'open' || d.opponent_id) return json({ error: 'taken' }, 409, h);
+      if (d.invited_id && d.invited_id !== user.id) return json({ error: 'not_invited' }, 403, h);
+      return json({ error: 'insufficient_funds' }, 400, h);
+    }
+    return json({ id }, 200, h);
+  }
+
+  const side = d.creator_id === user.id ? 'c' : d.opponent_id === user.id ? 'o' : null;
+  if (!side) return json({ error: 'not_found' }, 404, h);
+
+  if (!act && req.method === 'GET') return json(await duelView(env, d, user.id), 200, h);
+
+  if (act === 'questions' && req.method === 'GET') {
+    const v = await duelView(env, d, user.id);
+    if (!v.can_play) return json({ error: 'cannot_play' }, 409, h);
+    await env.DB.prepare(`UPDATE duels SET ${side}_start = ? WHERE id = ? AND ${side}_start IS NULL`).bind(now, id).run();
+    const ids = JSON.parse(d.qids);
+    const { results } = await env.DB.prepare(`SELECT id, text, options FROM questions WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
+    const by = Object.fromEntries(results.map((q) => [q.id, q]));
+    return json(ids.filter((q) => by[q]).map((q) => ({ id: q, text: by[q].text, options: JSON.parse(by[q].options) })), 200, h);
+  }
+
+  if (act === 'submit' && req.method === 'POST') {
+    const v = await duelView(env, d, user.id);
+    if (!v.can_play || !v.started) return json({ error: 'cannot_play' }, 409, h);
+    const ans = dedupe((await req.json()).answers);
+    const ids = JSON.parse(d.qids);
+    if (!ans) return json({ error: 'bad_request' }, 400, h);
+    const ok = ans.filter((a) => ids.includes(a.qid));
+    const { results } = await env.DB.prepare(`SELECT id, correct FROM questions WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
+    const corr = Object.fromEntries(results.map((q) => [q.id, q.correct]));
+    const score = ok.filter((a) => a.choice === corr[a.qid]).length;
+    const ms = Math.min(Math.max(now - d[side + '_start'], 0), 3600000);
+    const w = await env.DB.prepare(`UPDATE duels SET ${side}_score = ?, ${side}_ms = ? WHERE id = ? AND ${side}_score IS NULL AND status IN ('open','active')`).bind(score, ms, id).run();
+    if (!w.meta || w.meta.changes !== 1) return json({ error: 'cannot_play' }, 409, h);
+    d = await env.DB.prepare('SELECT * FROM duels WHERE id = ?').bind(id).first();
+    if (d.status === 'active' && d.c_score != null && d.o_score != null) await finishDuel(env, id, duelWinner(d), 'done');
+    d = await env.DB.prepare('SELECT * FROM duels WHERE id = ?').bind(id).first();
+    return json({ score, total: ids.length, ms, duel: await duelView(env, d, user.id) }, 200, h);
+  }
+  return json({ error: 'not_found' }, 404, h);
+}
+
 export default {
   async fetch(req, env) {
     const h = cors(env, req);
@@ -460,6 +642,8 @@ export default {
         const fresh = await env.DB.prepare('SELECT dinor FROM users WHERE id = ?').bind(user.id).first();
         return json({ unlocked: true, price: KEY_PRICE, dinor: fresh.dinor }, 200, h);
       }
+
+      if (path === '/duels' || path.startsWith('/duels/')) return duelsRoute(env, req, user, path, h);
 
       // Reyting: topilgan dinor bo'yicha (sarflash reytingni tushirmaydi). Boshqalarga faqat qisqartirilgan ism ko'rinadi.
       if (path === '/leaderboard' && req.method === 'GET') {

@@ -14,9 +14,11 @@
     3: [["Amir Temur qaysi yilda tug'ilgan?", ['1336-yil', '1370-yil', '1405-yil', '1219-yil'], 0, "Amir Temur 1336-yil 9-aprelda Kesh (Shahrisabz) yaqinida tug'ilgan. 1370 — taxtga chiqqan yil."],
         ["Ulug'bek rasadxonasi qaysi shaharda qurilgan?", ['Samarqand', 'Buxoro', 'Xiva', 'Toshkent'], 0, "Ulug'bek rasadxonasi Samarqandda 1420-yillarda qurilgan."]],
   };
-  let tutorUsed = 0; const best = {}; const keyed = new Set(); const earnedTx = () => tx.filter((x) => x.amount > 0 && (x.reason === 'test' || x.reason === 'xatolar')).reduce((s, x) => s + x.amount, 0); const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
+  let tutorUsed = 0; let duelSeq = 10; const duelList = []; const duelOpen = [{ id: 7, creator: 'Dilnoza R.', topic: 'Amir Temur davri', subject: "O'zbekiston tarixi", stake: 10 }, { id: 8, creator: 'Jasur T.', topic: 'Qadimgi davlatlar', subject: "O'zbekiston tarixi", stake: 0 }];
+  const duelView = (d) => ({ id: d.id, topic: d.topic, subject: d.subject, stake: d.stake, status: d.status, total: 5, opponent: d.opponent, can_play: !d.done, started: d.started, mine: { done: d.done, score: d.score, ms: d.ms },
+    theirs: { done: true, score: d.done ? d.oppScore : null, ms: d.done ? 31000 : null }, result: d.result, prize: d.stake ? 2 * d.stake - 1 : 0, expires_at: Date.now() + 20 * 3600000 }); const best = {}; const keyed = new Set(); const earnedTx = () => tx.filter((x) => x.amount > 0 && (x.reason === 'test' || x.reason === 'xatolar')).reduce((s, x) => s + x.amount, 0); const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
   window.MockApi = {
-    me: () => delay({ id: 0, name: 'Sardor', role: 'teacher', dinor, streak: 3 }),
+    me: () => delay({ id: 0, name: 'Sardor', role: (function () { try { return localStorage.getItem('demoRole') || 'teacher'; } catch (e) { return 'teacher'; } })(), dinor, streak: 3 }),
     subjects: () => delay(subjects),
     topics: (slug) => {
       let prevOk = true;
@@ -63,6 +65,31 @@
       const review = answers.map((a) => { const tid = Math.floor(a.qid / 100), q = Q[tid][a.qid - tid * 100]; const ok = a.choice === q[2]; if (ok) mist.delete(a.qid); return { qid: a.qid, ok, correct: q[2], explanation: q[3] }; });
       const score = review.filter((r) => r.ok).length; dinor += score * 2;
       return delay({ score, total: review.length, pct: Math.round(100 * score / review.length), reward: score * 2, review, remaining: mist.size });
+    },
+    // ---- Bellashuv (demo) ----
+    duelTopics: () => delay([{ id: 1, title: 'Qadimgi davlatlar', subject: "O'zbekiston tarixi" }, { id: 3, title: 'Amir Temur davri', subject: "O'zbekiston tarixi" }]),
+    duels: () => delay({ dinor, mine: duelList.map(duelView), open: duelOpen.map((o) => ({ ...o })) }),
+    createDuel: (topic_id, stake) => {
+      if (stake > dinor) return Promise.reject(new Error('insufficient_funds'));
+      dinor -= stake; const id = ++duelSeq;
+      duelList.unshift({ id, topic: 'Qadimgi davlatlar', subject: "O'zbekiston tarixi", stake, status: 'active', opponent: 'Dilnoza R.', done: false, started: false, oppScore: 3, result: null, score: null, ms: null });
+      return delay({ id });
+    },
+    joinDuel: (id) => {
+      const o = duelOpen.find((x) => x.id === id); if (!o) return Promise.reject(new Error('taken'));
+      if (o.stake > dinor) return Promise.reject(new Error('insufficient_funds'));
+      dinor -= o.stake; duelOpen.splice(duelOpen.indexOf(o), 1);
+      duelList.unshift({ id, topic: o.topic, subject: o.subject, stake: o.stake, status: 'active', opponent: o.creator, done: false, started: false, oppScore: 2, result: null, score: null, ms: null });
+      return delay({ id });
+    },
+    duel: (id) => { const d = duelList.find((x) => x.id === Number(id)); return d ? delay(duelView(d)) : Promise.reject(new Error('not_found')); },
+    duelQuestions: (id) => { const d = duelList.find((x) => x.id === Number(id)); d.started = true; d.t0 = Date.now(); return delay([...Q[3], ...Q[1], ...Q[2]].map((q, i) => ({ id: 9000 + i, text: q[0], options: q[1] }))); },
+    duelSubmit: (id, answers) => {
+      const d = duelList.find((x) => x.id === Number(id)); const all = [...Q[3], ...Q[1], ...Q[2]];
+      const score = answers.filter((a) => a.choice === all[a.qid - 9000][2]).length; d.done = true; d.score = score; d.ms = Date.now() - d.t0;
+      d.status = 'done'; d.result = score > d.oppScore ? 'win' : score < d.oppScore ? 'lose' : 'draw';
+      if (d.result === 'win') dinor += d.stake ? 2 * d.stake - 1 : 0; else if (d.result === 'draw') dinor += d.stake;
+      return delay({ score, total: all.length, ms: d.ms, duel: duelView(d) });
     },
     tutorLeft: () => delay({ left: Math.max(20 - tutorUsed, 0), limit: 20, voice: false }),
     tutor: (message, topic_id, history) => {
