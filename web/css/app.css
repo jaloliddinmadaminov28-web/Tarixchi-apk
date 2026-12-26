@@ -80,6 +80,11 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
 .glass label{color:var(--tx)}
 .inp{width:100%;min-height:54px;border-radius:18px;border:1px solid rgba(255,255,255,.16);background:rgba(8,4,14,.7);color:var(--tx);padding:0 16px;font:500 16px Inter,system-ui,sans-serif}
 .inp::placeholder{color:#8e7f99}
+.pwbox{position:relative;display:block}
+.pwbox input{padding-right:56px!important}
+.eye{position:absolute;right:4px;top:50%;margin-top:-24px;width:48px;height:48px;display:flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--tx);opacity:.65;cursor:pointer;border-radius:14px}
+.eye[aria-pressed=true]{opacity:1}
+.pwbox input::-ms-reveal{display:none}
 .inp:focus{outline:none;border-color:#ff8db8;box-shadow:0 0 0 3px rgba(255,141,184,.22)}
 .btn.glow{min-height:56px;border-radius:18px;font-size:17px;background:linear-gradient(120deg,#ff3d86,#ff7a59 60%,#f2c25b);box-shadow:0 10px 30px rgba(255,77,141,.4)}
 [data-theme=dark] .btn.glow{background:linear-gradient(120deg,#ff3d86,#ff7a59 60%,#f2c25b)}

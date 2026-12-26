@@ -15,6 +15,22 @@
     for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
     return el;
   }
+  // Parol maydoni + "ko'zcha": bosilsa yozilgan belgilar ochiq ko'rinadi, forma yuborilganda yana yashiriladi.
+  const EYE = 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
+  function eye(input) {
+    // ochiq holatda telefon klaviaturasi bosh harfga o'tkazmasin yoki "tuzatmasin"
+    for (const [k, v] of [['autocapitalize', 'none'], ['autocorrect', 'off'], ['spellcheck', 'false']]) input.setAttribute(k, v);
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path'), slash = document.createElementNS(NS, 'path');
+    for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: '22', height: '22', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+    path.setAttribute('d', EYE); slash.setAttribute('d', 'M4 4l16 16'); svg.append(path, slash);
+    const set = (open) => { input.type = open ? 'text' : 'password'; btn.setAttribute('aria-pressed', String(open)); slash.style.display = open ? 'none' : ''; };
+    // pointerdown/mousedown bekor qilinadi: maydon fokusi va klaviatura joyida qoladi
+    const keep = (e) => e.preventDefault();
+    const btn = h('button', { type: 'button', class: 'eye', 'aria-label': "Parolni ko'rsatish", onpointerdown: keep, onmousedown: keep, onclick: () => set(input.type === 'password') }, svg);
+    set(false);
+    queueMicrotask(() => { if (input.form) for (const ev of ['submit', 'reset']) input.form.addEventListener(ev, () => set(false)); });
+    return h('span', { class: 'pwbox' }, input, btn);
+  }
   const bar = (pct) => h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: `width:${pct}%` }));
   const show = (...nodes) => { $app.replaceChildren(h('main', { class: 'screen' }, ...nodes)); window.scrollTo(0, 0); };
   const loading = () => show(h('p', { class: 'mu' }, 'Yuklanmoqda…'));
@@ -501,7 +517,7 @@
         e.preventDefault(); err.textContent = ''; btn.disabled = true;
         try { await A.login(u.value.trim(), p.value); me = null; location.hash = '#/'; }
         catch (x) { err.textContent = errText(x); btn.disabled = false; p.value = ''; p.focus(); }
-      } }, field('Login', u), field('Parol', p), err, btn);
+      } }, field('Login', u), field('Parol', eye(p)), err, btn);
       show(h('div', { class: 'login screen-inner', style: 'display:flex;flex-direction:column' },
         h('div', { class: 'lgb' }, [['uz', "O'zbekcha"], ['ru', 'Русский'], ['en', 'English']].map(([k, l]) => h('button', { type: 'button', 'data-notr': '', class: window.I18N.lang === k ? 'on' : '', onclick: () => changeLang(k) }, l))),
         h('div', { class: 'logo', 'aria-hidden': 'true' }, 'T'),
@@ -521,7 +537,7 @@
         if (n1.value !== n2.value) { msg.textContent = 'Yangi parollar bir xil emas.'; return; }
         try { await A.changePassword(old.value, n1.value); msg.style.color = 'var(--ok)'; msg.textContent = "Parol almashtirildi."; form.reset(); }
         catch (x) { msg.textContent = errText(x); }
-      } }, h('h2', { style: 'margin:0' }, 'Parolni almashtirish'), field('Joriy parol', old), field('Yangi parol (kamida 6 belgi)', n1), field('Yangi parolni takrorlang', n2), msg, h('button', { class: 'btn', type: 'submit' }, 'Saqlash'));
+      } }, h('h2', { style: 'margin:0' }, 'Parolni almashtirish'), field('Joriy parol', eye(old)), field('Yangi parol (kamida 6 belgi)', eye(n1)), field('Yangi parolni takrorlang', eye(n2)), msg, h('button', { class: 'btn', type: 'submit' }, 'Saqlash'));
       show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Profil')),
         h('div', { class: 'card' }, h('span', { class: 'ico' }, '👤'), h('span', { class: 'grow' }, h('b', null, me.name), h('div', { class: 'mu' }, 'Login: ' + (me.username || '—')))),
         me.role === 'admin' ? h('a', { class: 'card', href: '#/admin' }, h('span', { class: 'ico' }, '⚙️'), h('span', { class: 'grow' }, h('b', null, 'Boshqaruv'), h('div', { class: 'mu' }, 'Alohida parol bilan ochiladi'))) : null,
@@ -541,7 +557,7 @@
           h('form', { class: 'glass', style: 'display:flex;flex-direction:column;gap:12px', onsubmit: async (e) => {
             e.preventDefault(); err.textContent = ''; btn.disabled = true;
             try { await A.adminUnlock(pw.value); screens.admin(sub); } catch (x) { err.textContent = errText(x); btn.disabled = false; pw.value = ''; }
-          } }, h('label', { style: 'display:flex;flex-direction:column;gap:4px;font-weight:600' }, 'Admin paneli paroli', pw), err, btn));
+          } }, h('label', { style: 'display:flex;flex-direction:column;gap:4px;font-weight:600' }, 'Admin paneli paroli', eye(pw)), err, btn));
       }
       if (sub === 'users') return screens.adminUsers();
       if (sub === 'subjects') return screens.adminSubjects();

@@ -67,6 +67,7 @@
     "Login va parolni o'qituvchingiz yoki administrator beradi.": ['Логин и пароль выдаёт ваш учитель или администратор.', 'Your teacher or administrator gives you a login and password.'],
     "Login yoki parol noto'g'ri.": ['Неверный логин или пароль.', 'Wrong login or password.'], "Juda ko'p urinish. 15 daqiqadan keyin qayta urining.": ['Слишком много попыток. Повторите через 15 минут.', 'Too many attempts. Try again in 15 minutes.'],
     "Hisobingiz bloklangan. Administratorga murojaat qiling.": ['Ваш аккаунт заблокирован. Обратитесь к администратору.', 'Your account is blocked. Contact the administrator.'],
+    "Parolni ko'rsatish": ['Показать пароль', 'Show password'],
     'Parolni almashtirish': ['Смена пароля', 'Change password'], 'Joriy parol': ['Текущий пароль', 'Current password'], 'Yangi parol (kamida 6 belgi)': ['Новый пароль (минимум 6 символов)', 'New password (at least 6 characters)'],
     'Yangi parolni takrorlang': ['Повторите новый пароль', 'Repeat new password'], 'Saqlash': ['Сохранить', 'Save'], 'Yangi parollar bir xil emas.': ['Новые пароли не совпадают.', 'New passwords do not match.'],
     'Parol almashtirildi.': ['Пароль изменён.', 'Password changed.'], 'Joriy parol noto\'g\'ri.': ['Текущий пароль неверен.', 'Current password is wrong.'], "Parol kamida 6 belgi bo'lsin.": ['Пароль — минимум 6 символов.', 'Password must be at least 6 characters.'],
