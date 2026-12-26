@@ -409,9 +409,12 @@
       let parsed = null;
       const preview = (grid) => {
         parsed = QImport.parseGrid(grid);
-        const { questions, errors } = parsed;
+        const { questions, errors } = parsed, meta = grid.meta || null;
+        if (meta) { tSel.value = 'new'; newTitle.hidden = false; if (!newTitle.value.trim()) newTitle.value = meta.title; }
         out.replaceChildren(
           h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch' },
+            meta ? h('div', { class: 'mu' }, `Mavzu: ${meta.title}` + (meta.minutes ? ` · ${meta.minutes} daqiqa` : '') + (meta.image ? ' · muqova bor' : '')) : null,
+            meta && meta.skipped.length ? h('div', { class: 'mu', style: 'color:var(--gold)' }, `Yuklanmaydi (hozircha qo'llanmaydi): ${meta.skipped.join(', ')}`) : null,
             h('b', null, `✅ ${questions.length} ta savol tayyor` + (errors.length ? `, ❌ ${errors.length} ta xato` : '')),
             errors.slice(0, 8).map((e) => h('div', { class: 'mu', style: 'color:var(--bad)' }, `${e.line}-qator: ${e.msg}`)),
             errors.length > 8 && h('div', { class: 'mu' }, `…yana ${errors.length - 8} ta`),
@@ -421,23 +424,25 @@
             try {
               let id = tSel.value;
               if (id === 'new') { const title = newTitle.value.trim(); if (!title) { newTitle.focus(); e.target.disabled = false; return; } id = (await A.createTopic(sSel.value, title)).id; }
+              const fresh = tSel.value === 'new';
               const res = await A.importQuestions(Number(id), questions.map(({ line, ...q }) => q));
+              if (fresh && meta && (meta.minutes || meta.image)) { try { await A.teacherTopicUpdate(Number(id), { title: newTitle.value.trim(), minutes: meta.minutes, ...(meta.image ? { image: meta.image } : {}) }); } catch (x) {} }
               out.replaceChildren(h('div', { class: 'note' }, `Yuklandi: ${res.added} ta yangi savol` + (res.skipped ? `, ${res.skipped} tasi oldin bor edi (o'tkazib yuborildi)` : '') + '.'),
                 h('a', { class: 'btn', href: `#/questions/${id}` }, "Savollarni ko'rish"));
             } catch (err) { e.target.disabled = false; out.prepend(h('div', { class: 'note' }, 'Yuklashda xatolik. Qayta urinib ko\'ring.')); }
           } }, `Yuklash (${questions.length} ta)`) : null);
       };
-      const file = h('input', { type: 'file', accept: '.xlsx,.csv,.txt', class: 'opt', 'aria-label': 'Fayl tanlash', onchange: async (e) => {
+      const file = h('input', { type: 'file', accept: '.xlsx,.csv,.txt,.json,application/json', class: 'opt', 'aria-label': 'Fayl tanlash', onchange: async (e) => {
         const f = e.target.files[0]; if (!f) return;
         try { preview(await QImport.readFile(f)); } catch (err) { out.replaceChildren(h('div', { class: 'note' }, err.message || "Faylni o'qib bo'lmadi")); }
       } });
       show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/teacher', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Savol yuklash')),
-        h('div', { class: 'note' }, h('b', null, 'Ustunlar: '), "Savol | A | B | C | D | To'g'ri javob (A–D) | Tushuntirish. Birinchi qator sarlavha bo'lishi mumkin."),
+        h('div', { class: 'note' }, h('b', null, 'Ustunlar: '), "Savol | A | B | C | D | To'g'ri javob (A–D) | Tushuntirish. Birinchi qator sarlavha bo'lishi mumkin. Yoki eski Tarixchi .json fayli: test (QZ) va to'g'ri/noto'g'ri (TF) yuklanadi."),
         h('button', { class: 'btn ghost', onclick: () => { const a = h('a', { href: URL.createObjectURL(new Blob([QImport.template()], { type: 'text/csv' })), download: 'tarixchi-namuna.csv' }); a.click(); URL.revokeObjectURL(a.href); } }, 'Namuna faylni yuklab olish'),
         field('Fan', sSel), field('Mavzu', tSel), newTitle,
         field('Excel (.xlsx) yoki CSV fayl', file),
         field("Yoki nusxalab qo'ying", paste),
-        h('button', { class: 'btn ghost', onclick: () => preview(QImport.parseDelimited(paste.value)) }, 'Matnni tekshirish'),
+        h('button', { class: 'btn ghost', onclick: () => { try { preview(/^\s*\{/.test(paste.value) ? QImport.fromJson(paste.value) : QImport.parseDelimited(paste.value)); } catch (err) { out.replaceChildren(h('div', { class: 'note' }, err.message)); } } }, 'Matnni tekshirish'),
         out);
     },
     async wallet() {

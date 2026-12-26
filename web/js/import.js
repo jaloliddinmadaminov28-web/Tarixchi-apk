@@ -102,13 +102,34 @@
     return Array.from(grid, (r) => r || []);
   }
 
+  // Eski Tarixchi mavzu fayli (JSON): QZ = test, TF = to'g'ri/noto'g'ri. Moslashtirish va krossvord hozircha yuklanmaydi.
+  function fromJson(text) {
+    let o; try { o = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) { throw new Error("JSON fayl noto'g'ri tuzilgan"); }
+    if (!o || typeof o !== 'object' || (!Array.isArray(o.QZ) && !Array.isArray(o.TF))) throw new Error('JSON ichida QZ (test) yoki TF savollari topilmadi');
+    const grid = [['Savol', 'A', 'B', 'C', 'D', "To'g'ri javob", 'Tushuntirish']];
+    for (const q of Array.isArray(o.QZ) ? o.QZ : []) {
+      if (!Array.isArray(q) || !Array.isArray(q[1])) { grid.push(['']); continue; }
+      grid.push([q[0], q[1][0], q[1][1], q[1][2], q[1][3], 'ABCD'[q[2]] || '']);
+    }
+    for (const q of Array.isArray(o.TF) ? o.TF : []) {
+      if (!Array.isArray(q)) { grid.push(['']); continue; }
+      grid.push(["To'g'ri yoki noto'g'ri? " + q[0], "To'g'ri", "Noto'g'ri", '', '', q[1] ? 'A' : 'B']);
+    }
+    const tasks = Array.isArray(o.tasks) ? o.tasks : [];
+    const used = tasks.filter((t) => t && (t.type === 'q' || t.type === 'tf')), minutes = used.reduce((n, t) => n + (Number(t.min) > 0 ? Number(t.min) : 0), 0);
+    const skipped = []; if (tasks.some((t) => t && t.type === 'm') || (Array.isArray(o.D) && o.D.length)) skipped.push('moslashtirish'); if (tasks.some((t) => t && t.type === 'cw') || (o.CW && o.CW.words)) skipped.push('krossvord');
+    const img = typeof o.img === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(o.img) && o.img.length <= 450000 ? o.img : undefined;
+    grid.meta = { title: String(o.name || o.short || '').slice(0, 120), minutes: Math.min(240, minutes) || null, skipped, image: img };
+    return grid;
+  }
   async function readFile(file) {
     if (file.size > MAX_FILE) throw new Error('Fayl 2 MB dan katta');
     const buf = await file.arrayBuffer();
+    if (/\.json$/i.test(file.name)) return fromJson(new TextDecoder('utf-8').decode(buf));
     return /\.xlsx$/i.test(file.name) ? readXlsx(buf) : parseDelimited(new TextDecoder('utf-8').decode(buf));
   }
   const template = () => '\uFEFFSavol;A;B;C;D;To\'g\'ri javob;Tushuntirish\n"Amir Temur qaysi yilda tug\'ilgan?";1336-yil;1370-yil;1405-yil;1219-yil;A;"Amir Temur 1336-yil 9-aprelda Kesh yaqinida tug\'ilgan."\n';
 
-  window.QImport = { parseGrid, parseDelimited, readXlsx, readFile, template };
+  window.QImport = { parseGrid, parseDelimited, readXlsx, readFile, fromJson, template };
   if (typeof module !== 'undefined') module.exports = window.QImport;
 })();

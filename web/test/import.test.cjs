@@ -30,3 +30,12 @@ test('Excel\'dan nusxa (tab bilan ajratilgan)', () => {
   const r = I.parseGrid(I.parseDelimited("Q1\tx\ty\t\t\tA\nQ2\tx\t\t\t\tA"));
   assert.equal(r.questions.length, 1); assert.equal(r.errors[0].line, 2);
 });
+
+test('eski Tarixchi JSON: test va to\'g\'ri/noto\'g\'ri yuklanadi, krossvord o\'tkazib yuboriladi', () => {
+  const j = JSON.stringify({ name: 'Mavzu', tasks: [{ type: 'q', min: 10 }, { type: 'tf', min: 5 }, { type: 'cw', min: 10 }], QZ: [['Savol?', ['a', 'b', 'c', 'd'], 2]], TF: [['Fikr', 0]], CW: { words: [] } });
+  const g = I.fromJson(j), r = I.parseGrid(g);
+  assert.equal(r.questions.length, 2); assert.equal(r.errors.length, 0);
+  assert.equal(r.questions[0].correct, 2); assert.equal(r.questions[1].correct, 1);
+  assert.equal(g.meta.minutes, 15); assert.deepEqual(g.meta.skipped, ['krossvord']);
+  assert.throws(() => I.fromJson('{"a":1}'));
+});
