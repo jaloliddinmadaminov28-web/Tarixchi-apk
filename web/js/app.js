@@ -397,16 +397,26 @@
         const bySubject = {};
         topics.forEach((t) => (bySubject[t.subject] = bySubject[t.subject] || []).push(t));
         return show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/teacher', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Savollar')),
+          h('p', { class: 'mu' }, 'Mavzuni oching: savollar va AI ustoz uchun konspekt.'),
           Object.entries(bySubject).map(([s, list]) => h('section', null, h('h2', null, s), list.map((t) =>
             h('a', { class: 'card', style: 'margin-bottom:8px', href: `#/questions/${t.id}` }, h('span', { class: 'grow' }, h('b', null, t.title)), h('span', { class: 'mu' }, t.questions + ' ta'))))));
       }
-      const qs = await A.teacherQuestions(topicId);
+      const [qs, saved] = await Promise.all([A.teacherQuestions(topicId), A.teacherNotes(topicId)]);
+      const notes = h('textarea', { class: 'opt', rows: '8', maxlength: '6000', 'aria-label': 'AI ustoz uchun konspekt', placeholder: "Masalan:\nAmir Temur 1336-yil 9-aprelda tug'ilgan.\n1370-yilda hokimiyatga kelgan." });
+      notes.value = saved.notes;
+      const noteMsg = h('p', { role: 'status', style: 'margin:0;min-height:20px' });
+      const noteCard = h('form', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px', onsubmit: async (e) => {
+        e.preventDefault(); noteMsg.textContent = 'Saqlanmoqda…'; noteMsg.style.color = '';
+        try { await A.teacherTopicUpdate(Number(topicId), { notes: notes.value }); noteMsg.textContent = 'Saqlandi. AI ustoz endi shunga tayanadi.'; noteMsg.style.color = 'var(--ok)'; }
+        catch (x) { noteMsg.textContent = errText(x); noteMsg.style.color = 'var(--bad)'; }
+      } }, h('b', null, '📝 AI ustoz uchun konspekt'), h('div', { class: 'mu' }, "Darslikdagi muhim sana, ism va faktlarni yozing (6000 belgigacha)."), notes, noteMsg, h('button', { class: 'btn', type: 'submit' }, 'Konspektni saqlash'));
       const sel = new Set();
       const del = h('button', { class: 'btn', style: 'background:var(--bad)', disabled: true, onclick: async () => {
         if (!confirm(`${sel.size} ta savol o'chirilsinmi?`)) return;
         await A.deleteQuestions([...sel]); screens.questions(topicId);
       } }, "Tanlanganlarni o'chirish");
       show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/questions', 'aria-label': 'Orqaga' }, '←'), h('h1', null, `${qs.length} ta savol`)),
+        noteCard,
         qs.length ? null : h('p', { class: 'mu' }, "Bu mavzuda savol yo'q."),
         qs.map((q) => h('label', { class: 'card', style: 'align-items:flex-start' },
           h('input', { type: 'checkbox', 'aria-label': 'Tanlash', style: 'width:20px;height:20px;margin-top:2px', onchange: (e) => { e.target.checked ? sel.add(q.id) : sel.delete(q.id); del.disabled = !sel.size; } }),

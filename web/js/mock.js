@@ -19,6 +19,7 @@
     theirs: { done: true, score: d.done ? d.oppScore : null, ms: d.done ? 31000 : null }, result: d.result, prize: d.stake ? 2 * d.stake - 1 : 0, expires_at: Date.now() + 20 * 3600000 }); const best = {}; const keyed = new Set(); const earnedTx = () => tx.filter((x) => x.amount > 0 && (x.reason === 'test' || x.reason === 'xatolar')).reduce((s, x) => s + x.amount, 0); const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
   const demoTasks = [{ id: 1, type: 'match', name: 'Shaxslar va faoliyati', rule: 'Chapdagini bosing, keyin o\'ngdagi mosini.', minutes: 5, pairs: [['Amir Temur', 'Sohibqiron'], ['Navoiy', 'Shoir'], ['Ulug\'bek', 'Astronom']] }, { id: 2, type: 'venn', name: 'Eyler-Venn: jonzotlar', rule: 'Har bir narsani to\'g\'ri sohaga joylang.', minutes: 5, sets: ['Sut emizuvchi', 'Uchuvchi'], items: [['Sher', [0]], ['Qaldirg\'och', [1]], ['Ko\'rshapalak', [0, 1]], ['Baliq', []]] }];
   const demoVideos = [{ id: 1, title: 'Amir Temur davri: kirish', url: 'https://youtu.be/dQw4w9WgXcQ', embed: null, seen: false }]; let demoUnlocked = false, certBest = null, certQs = []; const demoCert = new Set(['uz-tarix']); const certHist = [];
+  const demoNotes = {};
   const demoUsers = [{ id: 1, name: 'Dilnoza Rahimova', username: 'dilnoza.rahimova', role: 'student', grade: 7, active: 1, last_active: '2026-12-24', has_password: 1 }, { id: 2, name: 'Jasur Toshmatov', username: 'jasur.toshmatov', role: 'student', grade: 7, active: 0, last_active: null, has_password: 1 }, { id: 3, name: 'Malika Ustoz', username: 'malika', role: 'teacher', grade: null, active: 1, last_active: '2026-12-25', has_password: 1 }];
   const rpw = () => Math.random().toString(36).slice(2, 10).replace(/[01lio]/g, 'x');
   const slug = (n) => n.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).join('.') || 'user';
@@ -64,7 +65,8 @@
     subjectVideos: () => delay(demoVideos.slice()),
     videoSeen: (id) => { const v = demoVideos.find((x) => x.id === id); if (v) v.seen = true; return delay({ ok: true }); },
     subjectHistory: () => delay({ attempts: hist.slice(0, 30).map((h) => ({ topic: h.title, score: h.score, total: h.total, created_at: h.created_at })), mistakes: { total: mist.size, due: mist.size } }),
-    teacherTopicUpdate: () => delay({ ok: true }), teacherTopicDelete: () => delay({ ok: true }),
+    teacherNotes: (id) => delay({ notes: demoNotes[id] || '' }),
+    teacherTopicUpdate: (id, d) => { if (d.notes !== undefined) demoNotes[id] = d.notes; return delay({ ok: true }); }, teacherTopicDelete: () => delay({ ok: true }),
     teacherVideoAdd: (d) => { const v = { id: 50 + demoVideos.length, title: d.title, url: d.url, embed: null, seen: false }; demoVideos.push(v); return delay(v); },
     teacherVideoDelete: (id) => { const i = demoVideos.findIndex((x) => x.id === id); if (i >= 0) demoVideos.splice(i, 1); return delay({ ok: true }); },
     teacherOverview: () => delay({ students: 28, active7: 24, accuracy: 74, weak: [{ id: 3, title: 'Amir Temur davri', pct: 41, attempts: 12 }, { id: 2, title: "Ilk o'rta asrlar", pct: 58, attempts: 9 }],

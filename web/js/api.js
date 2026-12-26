@@ -35,6 +35,7 @@
     videoSeen: (id) => call(`/videos/${id}/seen`, { method: 'POST', body: '{}' }),
     subjectHistory: (slug) => call(`/subjects/${slug}/history`),
     teacherTopicUpdate: (id, d) => call(`/teacher/topics/${id}`, { method: 'POST', body: JSON.stringify(d) }),
+    teacherNotes: (id) => call(`/teacher/topics/${id}/notes`),
     teacherTopicDelete: (id) => call(`/teacher/topics/${id}/delete`, { method: 'POST', body: '{}' }),
     teacherVideoAdd: (d) => call('/teacher/videos', { method: 'POST', body: JSON.stringify(d) }),
     teacherVideoDelete: (id) => call(`/teacher/videos/${id}/delete`, { method: 'POST', body: '{}' }),

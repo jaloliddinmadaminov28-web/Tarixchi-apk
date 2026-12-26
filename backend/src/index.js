@@ -264,11 +264,28 @@ async function isUnlocked(env, user, topicId) {
 const TUTOR_LIMIT = 20;            // bir foydalanuvchiga kuniga (Toshkent kuni)
 const TUTOR_MAX_CHARS = 1000;
 const TUTOR_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const NOTES_MAX = 6000;
+// Mavzu tanlanmagan bo'lsa, savoldagi so'zlar bo'yicha eng mos konspektni topadi (kamida 2 ta so'z mos kelsin)
+const stems = (s) => [...new Set((String(s).toLowerCase().replace(/[ʻʼ’‘`']/g, '').match(/[\p{L}\p{N}]{4,}/gu) || []).map((w) => w.slice(0, 5)))];
+async function findNotes(env, query) {
+  const words = stems(query);
+  const { results } = await env.DB.prepare("SELECT title, notes FROM topics WHERE notes IS NOT NULL AND notes != '' LIMIT 300").all();
+  let best = null, score = 1;
+  for (const t of results) {
+    const have = new Set(stems(t.title + ' ' + t.notes));
+    const n = words.filter((w) => have.has(w)).length;
+    if (n > score) { best = t; score = n; }
+  }
+  return best;
+}
 const TUTOR_SYSTEM = `Sen "Tarixchi" ta'lim ilovasining AI ustozisan. O'quvchilar maktab o'quvchilari.
 Qoidalar:
 - Faqat o'zbek tilida (lotin yozuvida), sodda, mehribon va qisqa javob ber (6-8 gapdan oshmasin).
 - O'quvchi qiynalayotgan mavzuni tushuntir, misol keltir, oxirida 1 ta qisqa tekshiruv savoli ber.
-- Tayyor javobni berib qo'yma: avval o'ylashga yo'naltir, keyin tushuntir.
+- Test yoki uy vazifasi savolining tayyor javobini berib qo'yma: avval o'ylashga yo'naltir.
+- O'quvchi aniq fakt so'rasa (sana, yil, ism, joy), birinchi gapda to'g'ridan-to'g'ri javob ber, keyin qisqa tushuntir.
+- "Ustoz konspekti" berilgan bo'lsa, u eng ishonchli manba: sana va faktlarni aynan undan ol, o'zingnikiga zid bo'lsa konspektga amal qil.
+- Asrni yildan hisobla: 1301–1400 yillar XIV asr, 1401–1500 yillar XV asr.
 - Aniq bilmagan sana, ism yoki faktni to'qima: "aniq bilmayman, darslikdan tekshiring" de.
 - Mavzudan tashqari yoki nomaqbul savollarga muloyimlik bilan rad ber va darsga qaytar.
 - O'quvchidan ism, telefon, manzil kabi shaxsiy ma'lumot so'rama.`;
@@ -296,15 +313,21 @@ async function tutorReply(env, body, user) {
   const topicId = Number(body.topic_id);
   if (Number.isInteger(topicId) && topicId > 0) {
     if (!(await isUnlocked(env, user, topicId))) return { status: 403, error: 'locked' };
-    const t = await env.DB.prepare('SELECT t.title, s.title AS subject FROM topics t JOIN subjects s ON s.id = t.subject_id WHERE t.id = ?').bind(topicId).first();
+    const t = await env.DB.prepare('SELECT t.title, t.notes, s.title AS subject FROM topics t JOIN subjects s ON s.id = t.subject_id WHERE t.id = ?').bind(topicId).first();
     if (t) {
       ctx = `Fan: ${t.subject}. Mavzu: ${t.title}.`;
+      if (t.notes) ctx += '\nUstoz konspekti:\n' + t.notes;
       const { results } = await env.DB.prepare(
         `SELECT q.text, q.explanation FROM mistakes m JOIN questions q ON q.id = m.question_id
          WHERE m.user_id = ? AND q.topic_id = ? ORDER BY m.wrong_count DESC LIMIT 5`
       ).bind(user.id, topicId).all();
       if (results.length) ctx += '\nO\'quvchi xato qilgan savollar:\n' + results.map((q, i) => `${i + 1}. ${q.text}${q.explanation ? ' (izoh: ' + q.explanation + ')' : ''}`).join('\n');
     }
+  }
+
+  if (!ctx) {
+    const found = await findNotes(env, turns.filter((t) => t.role === 'user').map((t) => t.parts[0].text).join(' '));
+    if (found) ctx = `Mavzu: ${found.title}.\nUstoz konspekti:\n${found.notes}`;
   }
 
   // Kunlik limit: avval band qilamiz (poyga holatiga qarshi), model xato bersa qaytaramiz
@@ -322,7 +345,7 @@ async function tutorReply(env, body, user) {
   try {
     // Kalit kerak emas: model wrangler.toml dagi [ai] bog'lanishi orqali chaqiriladi.
     const out = await env.AI.run(env.TUTOR_MODEL || TUTOR_MODEL, {
-      messages, max_completion_tokens: 700, temperature: 0.4, chat_template_kwargs: { enable_thinking: false },
+      messages, max_completion_tokens: 700, temperature: 0.2, chat_template_kwargs: { enable_thinking: false },
     });
     const choice = out && out.choices && out.choices[0];
     text = String((choice && choice.message && choice.message.content) || (out && out.response) || '').trim();
@@ -1068,6 +1091,13 @@ export default {
         return json(results.map((q) => ({ ...q, options: JSON.parse(q.options) })), 200, h);
       }
 
+      m = path.match(/^\/teacher\/topics\/(\d+)\/notes$/);
+      if (m && req.method === 'GET') {
+        const row = await env.DB.prepare('SELECT notes FROM topics WHERE id = ?').bind(Number(m[1])).first();
+        if (!row) return json({ error: 'not_found' }, 404, h);
+        return json({ notes: row.notes || '' }, 200, h);
+      }
+
       m = path.match(/^\/teacher\/topics\/(\d+)$/);
       if (m && req.method === 'POST') {
         const id = Number(m[1]), d = await req.json();
@@ -1081,6 +1111,10 @@ export default {
         if (d.image !== undefined) {
           if (d.image !== null && !(typeof d.image === 'string' && d.image.length <= 450000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d.image))) return json({ error: 'bad_image' }, 400, h);
           sets.push('image = ?'); vals.push(d.image);
+        }
+        if (d.notes !== undefined) {
+          if (typeof d.notes !== 'string' || d.notes.length > NOTES_MAX) return json({ error: 'bad_request' }, 400, h);
+          sets.push('notes = ?'); vals.push(d.notes.trim() || null);
         }
         if (!sets.length) return json({ error: 'bad_request' }, 400, h);
         const r = await env.DB.prepare(`UPDATE topics SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();

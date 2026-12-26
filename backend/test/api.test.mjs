@@ -811,3 +811,20 @@ test('alohida bo\'limlar: Universitet va Sertifikat fanlari asosiy ro\'yxatda ko
     assert.equal((await call('GET', '/cert/subjects?track=uni', t)).body.length, 1);
   });
 });
+
+test('konspekt: faqat ustoz yozadi, AI kontekstiga mavzu bilan ham, mavzusiz ham kiradi', async () => {
+  const { call, env } = setup();
+  const notes = 'Amir Temur 1336-yil 9-aprelda tug\'ilgan.';
+  assert.equal((await call('POST', '/teacher/topics/1', 'tok1', { notes })).status, 403);
+  assert.equal((await call('POST', '/teacher/topics/1', 'tok2', { notes: 'x'.repeat(6001) })).status, 400);
+  assert.equal((await call('POST', '/teacher/topics/1', 'tok2', { notes })).status, 200);
+  assert.equal((await call('GET', '/teacher/topics/1/notes', 'tok2')).body.notes, notes);
+  const g = mockAI(env, () => okReply('ok'));
+  const sys = () => g.calls.at(-1).input.messages[0].content;
+  await call('POST', '/tutor', 'tok1', { message: 'salom', topic_id: 1 });
+  assert.ok(sys().includes('1336-yil 9-aprelda'));
+  await call('POST', '/tutor', 'tok1', { message: 'Amir Temur qachon tug\'ilgan' });
+  assert.ok(sys().includes('1336-yil 9-aprelda'));
+  await call('POST', '/tutor', 'tok1', { message: 'fotosintez nima' });
+  assert.ok(!sys().includes('1336-yil 9-aprelda'));
+});
