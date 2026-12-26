@@ -22,7 +22,88 @@ window.TarixLib = function (c) {
   const stop = () => { if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio = null; } };
   window.addEventListener('hashchange', stop);
 
+  // ---------- PDF o'qigich: kitob ilovaning o'zida ochiladi (pdf.js, web/vendor/pdfjs) ----------
+  let closeReader = null;
+  const shut = () => { if (closeReader) { closeReader(); closeReader = null; } };
+  window.addEventListener('hashchange', shut);
+  let lib = null;
+  const pdfjs = () => (lib = lib || import('../vendor/pdfjs/pdf.min.mjs').then((m) => { m.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.mjs'; return m; }).catch((e) => { lib = null; throw e; }));
+
   const S = {};
+  S.read = async (ids) => {
+    shut(); setNav(null); loading();
+    const [bookId, fileId] = String(ids || '').split('-').map(Number);
+    const r = await A.book(bookId), file = r && r.files.find((f) => f.id === fileId);
+    if (!file) return fail();
+    const url = A.fileUrl(file.url), key = 'pdf:' + file.id;
+    const status = h('p', { class: 'mu', role: 'status' }, 'Kitob ochilmoqda…');
+    const pages = h('div', { style: 'overflow-x:auto' });
+    const num = h('input', { class: 'opt', type: 'number', min: '1', inputmode: 'numeric', 'aria-label': 'Bet', style: 'width:80px;min-height:42px;text-align:center;margin:0' });
+    const total = h('span', { class: 'mu', 'data-notr': '' });
+    const tool = (label, name, fn) => h('button', { class: 'pill', type: 'button', 'aria-label': name, 'data-notr': '', style: 'color:var(--tx)', onclick: fn }, label);
+    let zoom = 1, doc = null, task = null, watcher = null, dead = false, current = 1, holders = [];
+    const bar = h('div', { class: 'row', style: 'position:sticky;top:calc(env(safe-area-inset-top) + 56px);z-index:5;gap:8px;padding:8px 0;background:var(--bg)' },
+      h('div', { class: 'row', style: 'gap:6px' }, num, total), h('div', { class: 'row', style: 'gap:6px' }, tool('−', 'Kichraytirish', () => resize(-0.5)), tool('+', 'Kattalashtirish', () => resize(0.5))));
+    show(row(back('#/book/' + bookId), h('h1', { 'data-notr': '', style: 'font-size:18px' }, file.title)), bar, status, pages,
+      h('a', { class: 'mu', href: url, target: '_blank', rel: 'noopener' }, 'Brauzerda ochish'));
+    closeReader = () => { dead = true; if (watcher) watcher.disconnect(); if (task) task.destroy(); };
+    const free = (el) => { el.drawn = null; el.replaceChildren(); };
+    async function draw(el) {
+      if (el.drawn === zoom || dead) return;
+      const z = (el.drawn = zoom), page = await doc.getPage(el.page);
+      const base = page.getViewport({ scale: 1 }), width = (pages.clientWidth || 340) * z;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // canvas hajmi telefon xotirasidan oshmasin
+      const scale = Math.min(width * dpr / base.width, Math.sqrt(6e6 / (base.width * base.height)));
+      const view = page.getViewport({ scale });
+      const canvas = h('canvas', { style: 'width:100%;height:100%;display:block' });
+      canvas.width = Math.floor(view.width); canvas.height = Math.floor(view.height);
+      el.style.aspectRatio = `${base.width} / ${base.height}`;
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport: view }).promise;
+      if (!dead && el.drawn === z && el.near) el.replaceChildren(canvas);
+    }
+    function observe() {
+      if (watcher) watcher.disconnect();
+      watcher = new IntersectionObserver((list) => list.forEach((e) => {
+        e.target.near = e.isIntersecting;
+        if (e.isIntersecting) draw(e.target).catch(() => { e.target.drawn = null; }); else free(e.target);
+      }), { rootMargin: '600px 0px' });
+      holders.forEach((el) => watcher.observe(el));
+    }
+    function go(n) { const el = holders[n - 1]; if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - bar.offsetHeight - 64); }
+    function resize(step) {
+      const next = Math.min(3, Math.max(1, zoom + step));
+      if (next === zoom || !doc) return;
+      const at = current; zoom = next;
+      holders.forEach((el) => { free(el); el.style.width = zoom * 100 + '%'; });
+      observe(); go(at);
+    }
+    const track = () => {
+      if (dead) return window.removeEventListener('scroll', track);
+      const mid = window.innerHeight / 2, i = holders.findIndex((el) => el.getBoundingClientRect().bottom > mid);
+      if (i < 0 || i + 1 === current) return;
+      current = i + 1; if (document.activeElement !== num) num.value = current; A.store.set(key, String(current));
+    };
+    try {
+      const m = await pdfjs();
+      if (dead) return;
+      task = m.getDocument({ url, rangeChunkSize: 262144, disableAutoFetch: true, disableStream: true, standardFontDataUrl: 'vendor/pdfjs/standard_fonts/', isEvalSupported: false });
+      doc = await task.promise;
+      const first = (await doc.getPage(1)).getViewport({ scale: 1 });
+      if (dead) return;
+      holders = Array.from({ length: doc.numPages }, (_, i) => {
+        const el = h('div', { class: 'pdfpage', style: `background:#fff;margin-bottom:8px;width:100%;aspect-ratio:${first.width} / ${first.height}` });
+        el.page = i + 1; return el;
+      });
+      pages.replaceChildren(...holders); status.remove();
+      total.textContent = '/ ' + doc.numPages; num.max = doc.numPages;
+      const saved = Math.min(doc.numPages, Number(A.store.get(key)) || 1);
+      current = saved; num.value = saved;
+      num.addEventListener('change', () => { const n = Math.min(doc.numPages, Math.max(1, Number(num.value) || 1)); num.value = n; go(n); });
+      observe(); if (saved > 1) go(saved);
+      window.addEventListener('scroll', track, { passive: true });
+    } catch (e) { if (!dead) status.textContent = "Kitobni ochib bo'lmadi. Sahifani yangilab ko'ring."; }
+  };
   S.library = async (section) => {
     setNav('home'); loading();
     const lib = await A.library();
@@ -98,7 +179,7 @@ window.TarixLib = function (c) {
       book.author ? h('p', { class: 'mu', 'data-notr': '' }, book.author) : null,
       files.length ? null : h('p', { class: 'mu' }, 'Fayl hali yuklanmagan.'),
       isAudio ? (files.length ? player(book, files) : null)
-        : files.map((f) => h('a', { class: 'card', href: A.fileUrl(f.url), target: '_blank', rel: 'noopener', style: 'margin-bottom:8px' }, h('span', { class: 'ico' }, '📄'), h('span', { class: 'grow' }, h('b', { 'data-notr': '' }, f.title), h('div', { class: 'mu' }, mb(f.size))), h('em', null, "O'qish"))),
+        : files.map((f) => h('a', { class: 'card', style: 'margin-bottom:8px', ...(f.mime === 'application/pdf' ? { href: `#/read/${book.id}-${f.id}` } : { href: A.fileUrl(f.url), target: '_blank', rel: 'noopener' }) }, h('span', { class: 'ico' }, '📄'), h('span', { class: 'grow' }, h('b', { 'data-notr': '' }, f.title), h('div', { class: 'mu' }, mb(f.size))), h('em', null, "O'qish"))),
       isTeacher() ? [
         r.storage ? form('Fayl yuklash', err, [h('div', { class: 'mu' }, isAudio ? 'MP3, M4A yoki OGG. Har bir fayl 95 MB gacha.' : 'PDF yoki EPUB. Har bir fayl 95 MB gacha.'), pick, progress], 'Yuklash', async () => {
           const chosen = [...pick.files].sort((a, b) => a.name.localeCompare(b.name, 'uz', { numeric: true }));

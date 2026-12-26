@@ -11,7 +11,8 @@ function cors(env, req) {
   const list = allow.split(',').map((x) => x.trim()).filter(Boolean);
   return {
     'Access-Control-Allow-Origin': allow === '*' ? '*' : list.includes(origin) ? origin : list[0],
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range',
+    'Access-Control-Expose-Headers': 'Accept-Ranges, Content-Length, Content-Range',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     Vary: 'Origin',
   };
