@@ -828,3 +828,36 @@ test('konspekt: faqat ustoz yozadi, AI kontekstiga mavzu bilan ham, mavzusiz ham
   await call('POST', '/tutor', 'tok1', { message: 'fotosintez nima' });
   assert.ok(!sys().includes('1336-yil 9-aprelda'));
 });
+
+function fakeR2() {
+  const m = new Map();
+  return { m, put: async (k, body) => { const b = new Uint8Array(await new Response(body).arrayBuffer()); m.set(k, b); return { size: b.length }; },
+    get: async (k, o) => { const b = m.get(k); if (!b) return null; const r = o && o.range; return { body: r ? b.slice(r.offset, r.offset + r.length) : b }; },
+    delete: async (k) => { m.delete(k); } };
+}
+
+test('kutubxona: o\'quvchi faqat o\'qiydi; ustoz javon, kitob, audio yuklaydi; chipta bilan Range ishlaydi', async () => {
+  const { call, env, r } = setup();
+  assert.equal((await call('POST', '/library/shelves', 'tok1', { section: 'audio', title: 'Qissa' })).status, 403);
+  const shelf = (await call('POST', '/library/shelves', 'tok2', { section: 'audio', title: 'Qissa' })).body.id;
+  const grade = (await call('POST', '/library/shelves', 'tok2', { section: 'textbook', grade: 7 })).body.id;
+  assert.equal(r.prepare('SELECT title FROM shelves WHERE id=?').get(grade).title, '7-sinf');
+  const book = (await call('POST', '/library/books', 'tok2', { shelf_id: shelf, title: 'Kitob' })).body.id;
+  const up = (token, name, bytes = [1, 2, 3, 4, 5]) => worker.fetch(new Request(`https://x/library/books/${book}/files?name=${name}`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Length': String(bytes.length) }, body: new Uint8Array(bytes) }), env);
+  assert.equal((await up('tok2', '1.mp3')).status, 503);
+  env.FILES = fakeR2();
+  assert.equal((await up('tok1', '1.mp3')).status, 403);
+  assert.equal((await up('tok2', 'virus.html')).status, 415);
+  assert.equal((await up('tok2', 'kitob.pdf')).status, 415);
+  assert.equal((await up('tok2', '1-qism.mp3')).status, 200);
+  const info = (await call('GET', `/library/books/${book}`, 'tok1')).body;
+  assert.equal(info.files[0].title, '1-qism');
+  const url = 'https://x' + info.files[0].url;
+  const part = await worker.fetch(new Request(url, { headers: { Range: 'bytes=1-2' } }), env);
+  assert.equal(part.status, 206); assert.equal(part.headers.get('Content-Range'), 'bytes 1-2/5');
+  assert.deepEqual([...new Uint8Array(await part.arrayBuffer())], [2, 3]);
+  assert.equal((await worker.fetch(new Request(url.replace(/t=.*/, 't=soxta')), env)).status, 404);
+  assert.equal((await call('POST', `/library/shelves/${shelf}/delete`, 'tok2', {})).status, 200);
+  assert.equal(env.FILES.m.size, 0);
+  assert.equal((await worker.fetch(new Request(url), env)).status, 404);
+});

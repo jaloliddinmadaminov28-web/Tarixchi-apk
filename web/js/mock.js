@@ -20,11 +20,23 @@
   const demoTasks = [{ id: 1, type: 'match', name: 'Shaxslar va faoliyati', rule: 'Chapdagini bosing, keyin o\'ngdagi mosini.', minutes: 5, pairs: [['Amir Temur', 'Sohibqiron'], ['Navoiy', 'Shoir'], ['Ulug\'bek', 'Astronom']] }, { id: 2, type: 'venn', name: 'Eyler-Venn: jonzotlar', rule: 'Har bir narsani to\'g\'ri sohaga joylang.', minutes: 5, sets: ['Sut emizuvchi', 'Uchuvchi'], items: [['Sher', [0]], ['Qaldirg\'och', [1]], ['Ko\'rshapalak', [0, 1]], ['Baliq', []]] }];
   const demoVideos = [{ id: 1, title: 'Amir Temur davri: kirish', url: 'https://youtu.be/dQw4w9WgXcQ', embed: null, seen: false }]; let demoUnlocked = false, certBest = null, certQs = []; const demoCert = new Set(['uz-tarix']); const certHist = [];
   const demoNotes = {};
+  const lib = { shelves: [], books: [], n: 1 };
+  const demoLib = {
+    library: () => delay({ storage: false, shelves: lib.shelves.map((s) => ({ ...s, books: lib.books.filter((b) => b.shelf_id === s.id).length })) }),
+    shelf: (id) => delay({ shelf: lib.shelves.find((s) => s.id === Number(id)), books: lib.books.filter((b) => b.shelf_id === Number(id)) }),
+    book: (id) => { const b = lib.books.find((x) => x.id === Number(id)); return delay(b && { book: { ...b, section: lib.shelves.find((s) => s.id === b.shelf_id).section }, files: [], storage: false }); },
+    shelfAdd: (d) => { const id = lib.n++; lib.shelves.push({ id, section: d.section, grade: d.grade, title: d.title || d.grade + '-sinf' }); return delay({ id }); },
+    bookAdd: (d) => { const id = lib.n++; lib.books.push({ id, ...d }); return delay({ id }); },
+    shelfDelete: (id) => { lib.shelves = lib.shelves.filter((s) => s.id !== Number(id)); return delay({ ok: true }); },
+    bookDelete: (id) => { lib.books = lib.books.filter((b) => b.id !== Number(id)); return delay({ ok: true }); },
+    fileDelete: () => delay({ ok: true }), fileUrl: (p) => p, fileUpload: () => Promise.reject(new Error('storage_unavailable')),
+  };
   const demoUsers = [{ id: 1, name: 'Dilnoza Rahimova', username: 'dilnoza.rahimova', role: 'student', grade: 7, active: 1, last_active: '2026-12-24', has_password: 1 }, { id: 2, name: 'Jasur Toshmatov', username: 'jasur.toshmatov', role: 'student', grade: 7, active: 0, last_active: null, has_password: 1 }, { id: 3, name: 'Malika Ustoz', username: 'malika', role: 'teacher', grade: null, active: 1, last_active: '2026-12-25', has_password: 1 }];
   const rpw = () => Math.random().toString(36).slice(2, 10).replace(/[01lio]/g, 'x');
   const slug = (n) => n.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).join('.') || 'user';
   const demoAdd = (name, role, grade) => { const u = { id: demoUsers.length + 10, name, username: slug(name) + (demoUsers.length + 10), role: role || 'student', grade: grade || null, active: 1, last_active: null, has_password: 1 }; demoUsers.unshift(u); return { ...u, password: rpw() }; };
   window.MockApi = {
+    ...demoLib,
     me: () => delay({ id: 0, name: 'Sardor', username: 'sardor', role: (function () { try { return localStorage.getItem('demoRole') || 'teacher'; } catch (e) { return 'teacher'; } })(), dinor, streak: 3 }),
     logout: () => Promise.resolve(),
     changePassword: (old, next) => delay({ ok: true }),

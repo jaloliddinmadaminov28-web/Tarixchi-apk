@@ -1,4 +1,6 @@
 // Tarixchi 2.0 API (Cloudflare Worker + D1)
+import { library, serveFile } from './library.js';
+
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async (s) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
@@ -608,6 +610,8 @@ export default {
         const bin = Uint8Array.from(atob(mm[2]), (c) => c.charCodeAt(0));
         return new Response(bin, { status: 200, headers: { ...h, 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=604800, immutable', 'Cross-Origin-Resource-Policy': 'cross-site', 'X-Content-Type-Options': 'nosniff' } });
       }
+      const bf = path.match(/^\/library\/files\/(\d+)$/);
+      if (bf && req.method === 'GET') return await serveFile(req, env, url, Number(bf[1]), h);
       if (path === '/auth/login' && req.method === 'POST') {
         const out = await loginPassword(env, req, await req.json());
         if (out.status !== 200) return json({ error: out.error }, out.status, h);
@@ -633,6 +637,7 @@ export default {
 
       const user = await authUser(req, env);
       if (!user) return json({ error: 'unauthorized' }, 401, h);
+      if (path === '/library' || path.startsWith('/library/')) return await library(req, env, url, path, user, rank[user.role] >= rank.teacher, (body, status = 200) => json(body, status, h));
 
 
       // ---------- Admin paneli: alohida parol bilan ochiladi (30 daqiqa) ----------

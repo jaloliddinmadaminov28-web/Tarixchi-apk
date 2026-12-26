@@ -35,6 +35,25 @@
     videoSeen: (id) => call(`/videos/${id}/seen`, { method: 'POST', body: '{}' }),
     subjectHistory: (slug) => call(`/subjects/${slug}/history`),
     teacherTopicUpdate: (id, d) => call(`/teacher/topics/${id}`, { method: 'POST', body: JSON.stringify(d) }),
+    library: () => call('/library'),
+    shelf: (id) => call(`/library/shelves/${id}`),
+    book: (id) => call(`/library/books/${id}`),
+    shelfAdd: (d) => call('/library/shelves', { method: 'POST', body: JSON.stringify(d) }),
+    bookAdd: (d) => call('/library/books', { method: 'POST', body: JSON.stringify(d) }),
+    shelfDelete: (id) => call(`/library/shelves/${id}/delete`, { method: 'POST', body: '{}' }),
+    bookDelete: (id) => call(`/library/books/${id}/delete`, { method: 'POST', body: '{}' }),
+    fileDelete: (id) => call(`/library/files/${id}/delete`, { method: 'POST', body: '{}' }),
+    fileUrl: (path) => base + path,
+    fileUpload: (id, file, onProgress) => new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', `${base}/library/books/${id}/files?name=${encodeURIComponent(file.name)}`);
+      x.setRequestHeader('Authorization', 'Bearer ' + store.get('token'));
+      x.setRequestHeader('Content-Type', 'application/octet-stream');
+      x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round(100 * e.loaded / e.total)); };
+      x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch (e) {} if (x.status === 200) resolve(d); else reject(new Error(d.error || 'http_' + x.status)); };
+      x.onerror = () => reject(new Error('network'));
+      x.send(file);
+    }),
     teacherNotes: (id) => call(`/teacher/topics/${id}/notes`),
     teacherTopicDelete: (id) => call(`/teacher/topics/${id}/delete`, { method: 'POST', body: '{}' }),
     teacherVideoAdd: (d) => call('/teacher/videos', { method: 'POST', body: JSON.stringify(d) }),

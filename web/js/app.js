@@ -42,7 +42,7 @@
     locked: "Admin paneli qulflangan. Qayta oching.", bad_panel_password: "Admin paneli paroli noto'g'ri.", not_configured: "Admin paneli paroli hali o'rnatilmagan (Cloudflare: ADMIN_PANEL_PASSWORD).", already_done: 'Bu imtihon allaqachon topshirilgan.',
     bad_credentials: "Login yoki parol noto'g'ri.", too_many: "Juda ko'p urinish. 15 daqiqadan keyin qayta urining.", disabled: "Hisobingiz bloklangan. Administratorga murojaat qiling.",
     wrong_password: "Joriy parol noto'g'ri.", weak_password: "Parol kamida 6 belgi bo'lsin.", username_taken: 'Bu login band.', bad_username: "Login: 3–24 belgi, faqat kichik lotin harf, raqam, nuqta, chiziq.", cannot_change_self: "O'zingizning rolingiz yoki holatingizni o'zgartira olmaysiz.",
-    bad_amount: "Miqdor 1 dan 1000 gacha butun son bo'lishi kerak", already_unlocked: 'Bu mavzu allaqachon ochiq', locked: 'Mavzu qulflangan' };
+    bad_amount: "Miqdor 1 dan 1000 gacha butun son bo'lishi kerak", already_unlocked: 'Bu mavzu allaqachon ochiq', storage_unavailable: 'Fayl ombori hali ulanmagan.', bad_type: "Bu turdagi fayl mos kelmaydi.", too_large: 'Fayl juda katta (95 MB gacha).', storage_full: "Ombor to'ldi: bepul joy tugadi.", network: 'Internet uzildi. Qayta urinib ko\'ring.', locked: 'Mavzu qulflangan' };
   const errText = (e) => ERR[e.message] || 'Xatolik yuz berdi. Qayta urinib ko\'ring.';
   const reasonText = (r) => r === 'test' ? 'Test uchun' : r === 'xatolar' ? 'Xatolar ustida ishlash' : r === 'passkey' ? 'Pass Key' : r === 'fee' ? 'Komissiya'
     : r.startsWith('send:') ? 'Yuborildi: ' + r.slice(5) : r.startsWith('recv:') ? 'Qabul qilindi: ' + r.slice(5) : r;
@@ -134,6 +134,7 @@
         h('div', { class: 'row' }, h('div', null, h('div', { class: 'mu' }, 'Assalomu alaykum,'), h('h1', null, me.name)),
           h('div', { class: 'row', style: 'gap:8px' }, h('a', { class: 'pill', href: '#/profile', 'aria-label': 'Profil' }, '👤'), h('a', { class: 'pill', href: '#/wallet', 'aria-label': 'Hamyon, balans ' + me.dinor }, '🪙 ' + me.dinor))),
         A.demo && h('div', { class: 'note' }, 'Demo rejim: ma\'lumotlar namunaviy.'),
+        h('a', { class: 'card', href: '#/library' }, h('span', { class: 'ico' }, '📚'), h('span', { class: 'grow' }, h('b', null, 'Kutubxona'), h('div', { class: 'mu' }, 'Darsliklar, badiiy adabiyot, audiokitoblar'))),
         h('a', { class: 'card', href: '#/cert' }, h('span', { class: 'ico' }, '🎓'), h('span', { class: 'grow' }, h('b', null, 'Milliy sertifikatga tayyorlov'), h('div', { class: 'mu' }, 'Vaqtli sinov imtihoni, xatolar tahlili'))),
         h('a', { class: 'card', href: '#/uni' }, h('span', { class: 'ico' }, '🏛️'), h('span', { class: 'grow' }, h('b', null, 'Universitetga tayyorlov'), h('div', { class: 'mu' }, 'Vaqtli sinov, abituriyentlar uchun'))),
         isTeacher() ? null : h('a', { class: 'card', href: '#/duels' }, h('span', { class: 'ico' }, '⚔️'), h('span', { class: 'grow' }, h('b', null, 'Bellashuv'), h('div', { class: 'mu' }, 'Do\'st bilan bilim poygasi, stavka bilan'))),
@@ -702,6 +703,7 @@
         themeBtn()));
   }
   Object.assign(screens, window.TarixExt ? window.TarixExt({ h, show, loading, setNav, A, errText, runQuiz, route: (x) => route(x), isTeacher, certResult, KEY_PRICE, fail, bar }) : {});
+  Object.assign(screens, window.TarixLib({ h, show, loading, setNav, A, errText, route: (x) => route(x), isTeacher, fail }));
   async function route(force) {
     if (typeof force === 'string') { if (location.hash !== force) { location.hash = force; return; } }
     const parts = (location.hash.replace(/^#\/?/, '') || '').split('/');
