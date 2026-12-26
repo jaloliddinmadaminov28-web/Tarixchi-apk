@@ -55,3 +55,10 @@ Har bir fan ichida 4 bo'lim: **Topshiriqlar** (muqovali kartalar, savol soni va 
 - Admin: Boshqaruv → Fanlar → "Sertifikat" / "Universitet" belgilari.
 - Til: yuqori paneldagi UZ / RU / EN. O'quvchi ekranlari tarjima qilinadi; ustoz va admin panellari hozircha o'zbekcha.
 - Baza migratsiyasi: `backend/migrations_008_sections.sql`.
+
+## Alohida bo'limlar va topshiriq turlari (v2.2)
+
+- **Universitet** va **Milliy sertifikat** — alohida bo'limlar. Admin: Boshqaruv → Fanlar → "Qaysi bo'limga" ro'yxatidan tanlab fan qo'shadi (asosiy ro'yxatda ko'rinmaydi). Har bir bo'lim fani uchun mavzular va vaqtli sinov bor.
+- **Topshiriq turlari:** test, to'g'ri/noto'g'ri (testga aylantiriladi), **moslashtirish**, **krossvord**, **Eyler-Venn**. Javoblar serverda tekshiriladi.
+- **Yuklash:** Ustoz paneli → Excel dan savol yuklash → `.xlsx/.csv/.json`. JSON kalitlari: `QZ`, `TF`, `D` (juftliklar), `CW` + `CL` (krossvord), `EV` (`sets`, `items`). Namuna: shu sahifadagi "Namuna JSON" tugmasi.
+- Pastki menyuda ikonalar bor. Migratsiya: `backend/migrations_009_tasks.sql`.

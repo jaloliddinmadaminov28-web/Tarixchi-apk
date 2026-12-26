@@ -766,3 +766,57 @@ test('mavzu muqovasi/daqiqa, videodarslar, tarix va Universitet yo\'nalishi', as
   assert.equal((await call('GET', '/cert/history', 'tok1')).body.length, 0);
   assert.equal((await call('GET', '/subjects', 'tok1')).body[0].uni, 1);
 });
+
+test('qo\'shimcha topshiriqlar: moslashtirish, krossvord, Eyler-Venn — javoblar serverda tekshiriladi', async () => {
+  const { call, r } = setup();
+  const tid = r.prepare('SELECT id FROM topics LIMIT 1').get().id;
+  const tasks = [
+    { type: 'match', name: 'Shaxslar', data: { pairs: [['Temur', 'Sohibqiron'], ['Navoiy', 'Shoir'], ['Ulugbek', 'Astronom']] } },
+    { type: 'cw', name: 'Krossvord', data: { words: [{ n: 1, a: 'DARGOH', r: 0, c: 0, d: 'A' }, { n: 2, a: 'DEVON', r: 0, c: 0, d: 'D' }], clues: ['Saroy', 'Idora'] } },
+    { type: 'venn', name: 'Diagramma', minutes: 5, data: { sets: ['Sut emizuvchi', 'Uchuvchi'], items: [['Sher', [0]], ['Qaldirgoch', [1]], ['Ko\'rshapalak', [0, 1]], ['Baliq', []]] } },
+  ];
+  assert.equal((await call('POST', `/teacher/topics/${tid}/tasks`, 'tok1', { tasks })).status, 403);
+  assert.equal((await call('POST', `/teacher/topics/${tid}/tasks`, 'tok2', { tasks: [{ type: 'cw', data: { words: [{ n: 1, a: 'AB', r: 0, c: 0, d: 'A' }, { n: 2, a: 'CD', r: 0, c: 0, d: 'D' }] } }] })).status, 400); // kesishma mos emas
+  assert.equal((await call('POST', `/teacher/topics/${tid}/tasks`, 'tok2', { tasks })).body.added, 3);
+  assert.equal((await call('POST', `/teacher/topics/${tid}/tasks`, 'tok2', { tasks: [tasks[0]] })).body.added, 1); // qayta yuklash almashtiradi
+  const list = await call('GET', `/topics/${tid}/tasks`, 'tok1');
+  assert.equal(list.body.tasks.length, 3); assert.equal(list.body.topic.subject_slug, 'uz');
+  assert.equal((await call('GET', '/subjects/uz/topics', 'tok1')).body[0].extras, 3);
+  const id = (type) => list.body.tasks.find((x) => x.type === type).id;
+  // ochiq ma'lumotda javoblar yo'q
+  const m = await call('GET', `/tasks/${id('match')}`, 'tok1');
+  assert.deepEqual([...m.body.lefts].sort(), ['Navoiy', 'Temur', 'Ulugbek']);
+  const cw = await call('GET', `/tasks/${id('cw')}`, 'tok1');
+  assert.equal(JSON.stringify(cw.body).includes('DARGOH'), false);
+  assert.equal(cw.body.words[0].len, 6);
+  const ev = await call('GET', `/tasks/${id('venn')}`, 'tok1');
+  assert.equal(ev.body.items.length, 4);
+  // baholash
+  const sm = await call('POST', `/tasks/${id('match')}/submit`, 'tok1', { answers: [{ left: 'Temur', right: 'Sohibqiron' }, { left: 'Navoiy', right: 'Astronom' }] });
+  assert.equal(sm.body.score, 1); assert.equal(sm.body.total, 3);
+  const sc = await call('POST', `/tasks/${id('cw')}/submit`, 'tok1', { answers: { '1A': 'dargoh', '2D': 'xxxxx' } });
+  assert.equal(sc.body.score, 1);
+  const sv = await call('POST', `/tasks/${id('venn')}/submit`, 'tok1', { answers: [{ text: 'Sher', region: 1 }, { text: 'Qaldirgoch', region: 2 }, { text: "Ko'rshapalak", region: 3 }, { text: 'Baliq', region: 0 }] });
+  assert.equal(sv.body.score, 4); assert.equal(sv.body.pct, 100);
+  // eng yaxshi natija saqlanadi
+  await call('POST', `/tasks/${id('venn')}/submit`, 'tok1', { answers: [] });
+  assert.equal((await call('GET', `/topics/${tid}/tasks`, 'tok1')).body.tasks.find((x) => x.type === 'venn').best, 100);
+  // qulflangan mavzu topshiriqlari berilmaydi
+  const t2 = r.prepare('SELECT id FROM topics WHERE id != ? LIMIT 1').get(tid).id;
+  assert.equal((await call('GET', `/topics/${t2}/tasks`, 'tok1')).status, 403);
+});
+
+test('alohida bo\'limlar: Universitet va Sertifikat fanlari asosiy ro\'yxatda ko\'rinmaydi', async () => {
+  const { call } = setup();
+  await call('POST', '/auth/login', null, { username: 'admin', password: 'Sup3r-Secret' }).then(async (l) => {
+    const t = l.body.token; await call('POST', '/admin/unlock', t, { password: 'panel-pass' });
+    const u = await call('POST', '/admin/subjects', t, { title: 'Fizika (DTM)', icon: '⚛️', section: 'uni' });
+    assert.equal(u.body.uni, 1); assert.equal(u.body.section, 'uni');
+    await call('POST', '/admin/subjects', t, { title: 'Matematika', icon: '📐', section: 'cert' });
+    const main = await call('GET', '/subjects', t); assert.equal(main.body.some((s) => s.section !== 'main'), false);
+    assert.equal((await call('GET', '/subjects?section=uni', t)).body.length, 1);
+    assert.equal((await call('GET', '/subjects?section=cert', t)).body[0].cert, 1);
+    assert.equal((await call('GET', '/subjects?section=all', t)).body.length >= 3, true);
+    assert.equal((await call('GET', '/cert/subjects?track=uni', t)).body.length, 1);
+  });
+});

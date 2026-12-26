@@ -37,6 +37,14 @@
 
   let me = null; // joriy foydalanuvchi (rol uchun)
   const isTeacher = () => me && (me.role === 'teacher' || me.role === 'admin');
+  const ICONS = { home: 'M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z', subjects: 'M4 19.5V5a2 2 0 0 1 2-2h13v14H6a2 2 0 0 0-2 2.5zM6 17h13M9 7h6',
+    duels: 'M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2M14.5 6.5L18 3h3v3l-3.5 3.5M5 14l4 4M7 17l-3 3M3 19l2 2', tutor: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12zM9 12h.01M12 12h.01M15 12h.01',
+    results: 'M4 20V10M10 20V4M16 20v-8M22 20H2', teacher: 'M22 10L12 5 2 10l10 5 10-5zM6 12v5c3 2 9 2 12 0v-5' };
+  function icon(key) {
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+    for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: '22', height: '22', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+    const p = document.createElementNS(NS, 'path'); p.setAttribute('d', ICONS[key] || ICONS.home); svg.append(p); return svg;
+  }
   function setNav(active) {
     $nav.hidden = !active;
     if (!active) return;
@@ -44,7 +52,7 @@
     if (!isTeacher()) items.push(['#/duels', 'Bellashuv', 'duels']);
     items.push(['#/tutor', 'AI ustoz', 'tutor'], ['#/results', 'Natijalar', 'results']);
     if (isTeacher()) items.push(['#/teacher', 'Ustoz', 'teacher']);
-    $nav.replaceChildren(...items.map(([href, label, key]) => h('a', { href, 'aria-current': key === active ? 'page' : false }, label)));
+    $nav.replaceChildren(...items.map(([href, label, key]) => h('a', { href, 'aria-current': key === active ? 'page' : false }, icon(key), h('span', null, label))));
   }
   function theme() { return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
   function applyTheme(t) { document.documentElement.setAttribute('data-theme', t); A.store.set('theme', t); }
@@ -414,23 +422,25 @@
         out.replaceChildren(
           h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch' },
             meta ? h('div', { class: 'mu' }, `Mavzu: ${meta.title}` + (meta.minutes ? ` · ${meta.minutes} daqiqa` : '') + (meta.image ? ' · muqova bor' : '')) : null,
-            meta && meta.skipped.length ? h('div', { class: 'mu', style: 'color:var(--gold)' }, `Yuklanmaydi (hozircha qo'llanmaydi): ${meta.skipped.join(', ')}`) : null,
+            meta && meta.tasks.length ? h('div', { class: 'mu' }, 'Topshiriqlar: ' + meta.tasks.map((t) => ({ match: '🔗 moslashtirish', cw: '🧩 krossvord', venn: '⭕ Eyler-Venn' })[t.type]).join(', ')) : null,
             h('b', null, `✅ ${questions.length} ta savol tayyor` + (errors.length ? `, ❌ ${errors.length} ta xato` : '')),
             errors.slice(0, 8).map((e) => h('div', { class: 'mu', style: 'color:var(--bad)' }, `${e.line}-qator: ${e.msg}`)),
             errors.length > 8 && h('div', { class: 'mu' }, `…yana ${errors.length - 8} ta`),
             questions.slice(0, 3).map((q) => h('div', { class: 'mu' }, `• ${q.text} → ${q.options[q.correct]}`))),
-          questions.length ? h('button', { class: 'btn', onclick: async (e) => {
+          questions.length || (meta && meta.tasks.length) ? h('button', { class: 'btn', onclick: async (e) => {
             e.target.disabled = true;
             try {
               let id = tSel.value;
               if (id === 'new') { const title = newTitle.value.trim(); if (!title) { newTitle.focus(); e.target.disabled = false; return; } id = (await A.createTopic(sSel.value, title)).id; }
               const fresh = tSel.value === 'new';
-              const res = await A.importQuestions(Number(id), questions.map(({ line, ...q }) => q));
+              const res = questions.length ? await A.importQuestions(Number(id), questions.map(({ line, ...q }) => q)) : { added: 0, skipped: 0 };
+              let taskNote = '';
+              if (meta && meta.tasks.length) { try { const tr = await A.teacherTasksAdd(Number(id), meta.tasks); taskNote = ` Topshiriqlar: ${tr.added} ta.`; } catch (x) { taskNote = " Topshiriqlarni yuklab bo'lmadi: ma'lumot noto'g'ri (krossvorddagi harflar mos kelishini va juftliklar takrorlanmasligini tekshiring)."; } }
               if (fresh && meta && (meta.minutes || meta.image)) { try { await A.teacherTopicUpdate(Number(id), { title: newTitle.value.trim(), minutes: meta.minutes, ...(meta.image ? { image: meta.image } : {}) }); } catch (x) {} }
-              out.replaceChildren(h('div', { class: 'note' }, `Yuklandi: ${res.added} ta yangi savol` + (res.skipped ? `, ${res.skipped} tasi oldin bor edi (o'tkazib yuborildi)` : '') + '.'),
+              out.replaceChildren(h('div', { class: 'note' }, `Yuklandi: ${res.added} ta yangi savol` + (res.skipped ? `, ${res.skipped} tasi oldin bor edi (o'tkazib yuborildi)` : '') + '.' + taskNote),
                 h('a', { class: 'btn', href: `#/questions/${id}` }, "Savollarni ko'rish"));
             } catch (err) { e.target.disabled = false; out.prepend(h('div', { class: 'note' }, 'Yuklashda xatolik. Qayta urinib ko\'ring.')); }
-          } }, `Yuklash (${questions.length} ta)`) : null);
+          } }, `Yuklash (${questions.length} ta savol${meta && meta.tasks.length ? ' + ' + meta.tasks.length + ' topshiriq' : ''})`) : null);
       };
       const file = h('input', { type: 'file', accept: '.xlsx,.csv,.txt,.json,application/json', class: 'opt', 'aria-label': 'Fayl tanlash', onchange: async (e) => {
         const f = e.target.files[0]; if (!f) return;
@@ -439,6 +449,7 @@
       show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/teacher', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Savol yuklash')),
         h('div', { class: 'note' }, h('b', null, 'Ustunlar: '), "Savol | A | B | C | D | To'g'ri javob (A–D) | Tushuntirish. Birinchi qator sarlavha bo'lishi mumkin. Yoki eski Tarixchi .json fayli: test (QZ) va to'g'ri/noto'g'ri (TF) yuklanadi."),
         h('button', { class: 'btn ghost', onclick: () => { const a = h('a', { href: URL.createObjectURL(new Blob([QImport.template()], { type: 'text/csv' })), download: 'tarixchi-namuna.csv' }); a.click(); URL.revokeObjectURL(a.href); } }, 'Namuna faylni yuklab olish'),
+        h('button', { class: 'btn ghost', onclick: () => { const a = h('a', { href: URL.createObjectURL(new Blob([QImport.vennTemplate()], { type: 'application/json' })), download: 'eyler-venn-namuna.json' }); a.click(); URL.revokeObjectURL(a.href); } }, 'Namuna JSON (Eyler-Venn, moslashtirish, krossvord)'),
         field('Fan', sSel), field('Mavzu', tSel), newTitle,
         field('Excel (.xlsx) yoki CSV fayl', file),
         field("Yoki nusxalab qo'ying", paste),
@@ -546,15 +557,17 @@
       const act = async (fn) => { msg.textContent = ''; try { await fn(); await screens.adminSubjects(); } catch (x) { if (x.message === 'locked') return screens.admin(); msg.textContent = errText(x); } };
       const ic = h('input', { class: 'inp', maxlength: '8', value: '📚', 'aria-label': 'Belgi (emoji)', style: 'width:76px;text-align:center;font-size:22px' });
       const nm = h('input', { class: 'inp', maxlength: '60', placeholder: 'Fan nomi, masalan: Kimyo', required: true, 'aria-label': 'Fan nomi' });
-      const add = h('form', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:10px', onsubmit: (e) => { e.preventDefault(); act(() => A.adminSubjectCreate(nm.value.trim(), ic.value.trim())); } },
-        h('b', null, '➕ Yangi fan'), h('div', { class: 'row', style: 'gap:8px' }, ic, nm), h('button', { class: 'btn', type: 'submit' }, "Fan qo'shish"));
+      const SEC = { main: 'Fanlar (asosiy)', uni: '🏛️ Universitet', cert: '🎓 Milliy sertifikat' };
+      const secSel = h('select', { class: 'opt', 'aria-label': "Bo'lim" }, Object.entries(SEC).map(([v, l]) => h('option', { value: v }, l)));
+      const add = h('form', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:10px', onsubmit: (e) => { e.preventDefault(); act(() => A.adminSubjectCreate(nm.value.trim(), ic.value.trim(), secSel.value)); } },
+        h('b', null, '➕ Yangi fan'), h('div', { class: 'row', style: 'gap:8px' }, ic, nm), h('label', { style: 'display:flex;flex-direction:column;gap:4px;font-weight:600' }, "Qaysi bo'limga", secSel), h('button', { class: 'btn', type: 'submit' }, "Fan qo'shish"));
       const toggle = (label, on, fn) => h('label', { style: 'display:flex;gap:6px;align-items:center;font-size:13px' }, h('input', { type: 'checkbox', checked: !!on, style: 'width:18px;height:18px', onchange: (e) => act(() => fn(e.target.checked)) }), label);
       show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/admin', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Fanlar')), msg, add,
-        h('p', { class: 'mu', style: 'margin:0' }, "Fan qo'shgach: Ustoz paneli → \"Excel dan savol yuklash\" orqali mavzu va savollar kiriting. \"Sertifikat\" belgilangan fanlar Milliy sertifikat bo'limida chiqadi."),
+        h('p', { class: 'mu', style: 'margin:0' }, "Fan qo'shgach: Ustoz paneli → \"Excel dan savol yuklash\" orqali mavzu va savollar kiriting. Universitet va Milliy sertifikat bo'limlari alohida: ularga fanni shu yerda tanlab qo'shasiz."),
         list.map((s) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px' + (s.active ? '' : ';opacity:.7') },
-          h('div', { class: 'row' }, h('span', { class: 'ico' }, s.icon || '📚'), h('span', { class: 'grow' }, h('b', null, s.title), h('div', { class: 'mu' }, `${s.topics} mavzu · ${s.questions} savol`)),
+          h('div', { class: 'row' }, h('span', { class: 'ico' }, s.icon || '📚'), h('span', { class: 'grow' }, h('b', null, s.title), h('div', { class: 'mu' }, `${s.topics} mavzu · ${s.questions} savol · ${SEC[s.section || 'main']}`)),
             h('button', { class: 'pill', 'aria-label': "Nomini o'zgartirish", onclick: () => { const t = prompt('Fan nomi:', s.title); if (t === null) return; const i2 = prompt('Belgi (emoji):', s.icon || '📚'); act(() => A.adminSubjectUpdate(s.id, { title: t.trim() || s.title, icon: (i2 || '').trim() || s.icon || '📚' })); } }, '✏️')),
-          h('div', { class: 'row', style: 'justify-content:flex-start;gap:16px' }, toggle('Faol', s.active, (v) => A.adminSubjectUpdate(s.id, { active: v })), toggle('🎓 Sertifikat', s.cert, (v) => A.adminSubjectUpdate(s.id, { cert: v })), toggle('🏛️ Universitet', s.uni, (v) => A.adminSubjectUpdate(s.id, { uni: v }))))));
+          h('div', { class: 'row', style: 'justify-content:flex-start;gap:16px' }, toggle('Faol', s.active, (v) => A.adminSubjectUpdate(s.id, { active: v })), (s.section || 'main') === 'main' ? [toggle('🎓 Sertifikat ham', s.cert, (v) => A.adminSubjectUpdate(s.id, { cert: v })), toggle('🏛️ Universitet ham', s.uni, (v) => A.adminSubjectUpdate(s.id, { uni: v }))] : null))));
     },
     async cert() {
       setNav('home'); loading();

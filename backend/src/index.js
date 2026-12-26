@@ -177,10 +177,69 @@ const shortName = (n) => { const p = String(n).trim().split(/\s+/); return p.len
 const rank = { student: 1, teacher: 2, admin: 3 };
 
 // Mavzu ochiq: birinchi mavzu doim ochiq; keyingisi oldingisidan >= unlock_pct natija bo'lsa.
+
+// ---- Qo'shimcha topshiriq turlari ----
+const TASK_TYPES = ['match', 'cw', 'venn'];
+const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+function cleanTask(x) {
+  if (!x || !TASK_TYPES.includes(x.type)) return null;
+  const name = str(x.name, 80) || ({ match: 'Moslashtiring', cw: 'Krossvord', venn: 'Eyler-Venn diagrammasi' })[x.type];
+  const rule = str(x.rule, 400) || null;
+  const minutes = Number(x.minutes) > 0 ? Math.min(240, Math.round(Number(x.minutes))) : null;
+  const d = x.data || {};
+  if (x.type === 'match') {
+    const pairs = (Array.isArray(d.pairs) ? d.pairs : []).map((p) => [str(p && p[0], 200), str(p && p[1], 300)]).filter((p) => p[0] && p[1]).slice(0, 30);
+    if (pairs.length < 3 || new Set(pairs.map((p) => p[0].toLowerCase())).size !== pairs.length || new Set(pairs.map((p) => p[1].toLowerCase())).size !== pairs.length) return null;
+    return { type: 'match', name, rule, minutes, data: { pairs } };
+  }
+  if (x.type === 'cw') {
+    const words = (Array.isArray(d.words) ? d.words : []).slice(0, 30).map((w) => ({ n: Number(w.n), a: str(w.a, 30).toUpperCase(), r: Number(w.r), c: Number(w.c), d: w.d === 'D' ? 'D' : 'A' }));
+    const clues = (Array.isArray(d.clues) ? d.clues : []).slice(0, 30).map((c) => str(c, 300));
+    if (words.length < 2 || words.some((w) => !Number.isInteger(w.n) || w.n < 1 || !/^[A-Z]{2,30}$/.test(w.a) || !Number.isInteger(w.r) || !Number.isInteger(w.c) || w.r < 0 || w.c < 0 || w.r > 40 || w.c > 40)) return null;
+    // kesishgan kataklar mos bo'lishi kerak
+    const grid = new Map();
+    for (const w of words) for (let i = 0; i < w.a.length; i++) { const key = (w.r + (w.d === 'D' ? i : 0)) * 100 + w.c + (w.d === 'A' ? i : 0); if (grid.has(key) && grid.get(key) !== w.a[i]) return null; grid.set(key, w.a[i]); }
+    const rows = Math.max(...words.map((w) => w.r + (w.d === 'D' ? w.a.length : 1))), cols = Math.max(...words.map((w) => w.c + (w.d === 'A' ? w.a.length : 1)));
+    return { type: 'cw', name, rule, minutes, data: { rows, cols, words, clues } };
+  }
+  const sets = (Array.isArray(d.sets) ? d.sets : []).map((v) => str(v, 60)).filter(Boolean).slice(0, 3);
+  const items = (Array.isArray(d.items) ? d.items : []).map((it) => ({ text: str(it && it[0], 200), region: Array.isArray(it && it[1]) ? it[1].reduce((m2, i) => (Number.isInteger(i) && i >= 0 && i < sets.length ? m2 | (1 << i) : m2), 0) : -1 })).filter((it) => it.text && it.region >= 0).slice(0, 30);
+  if (sets.length < 2 || items.length < 3 || new Set(items.map((i) => i.text.toLowerCase())).size !== items.length) return null;
+  return { type: 'venn', name, rule, minutes, data: { sets, items } };
+}
+const shuf = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function taskPublic(type, d) {
+  if (type === 'match') return { lefts: shuf(d.pairs.map((p) => p[0])), rights: shuf(d.pairs.map((p) => p[1])) };
+  if (type === 'cw') return { rows: d.rows, cols: d.cols, words: d.words.map((w) => ({ n: w.n, len: w.a.length, r: w.r, c: w.c, d: w.d })), clues: d.clues };
+  return { sets: d.sets, items: shuf(d.items.map((i) => i.text)) };
+}
+function gradeTask(type, d, ans) {
+  const review = []; let score = 0;
+  if (type === 'match') {
+    const a = Array.isArray(ans) ? ans : [];
+    for (const [l, r] of d.pairs) { const got = a.find((x) => x && x.left === l); const ok = !!got && got.right === r; if (ok) score++; review.push({ text: l, ok, correct: r, chosen: got ? String(got.right || '') : null }); }
+    return { score, total: d.pairs.length, review };
+  }
+  if (type === 'cw') {
+    const a = ans && typeof ans === 'object' ? ans : {};
+    for (const w of d.words) { const got = String(a[w.n + w.d] || '').toUpperCase().replace(/[^A-Z]/g, ''); const ok = got === w.a; if (ok) score++; review.push({ text: `${w.n}. ${d.clues[w.n - 1] || ''}`, ok, correct: w.a, chosen: got || null }); }
+    return { score, total: d.words.length, review };
+  }
+  const a = Array.isArray(ans) ? ans : [];
+  for (const it of d.items) { const got = a.find((x) => x && x.text === it.text); const ok = !!got && Number(got.region) === it.region; if (ok) score++; review.push({ text: it.text, ok, correct: regionName(d.sets, it.region), chosen: got && Number.isInteger(Number(got.region)) && Number(got.region) >= 0 ? regionName(d.sets, Number(got.region)) : null }); }
+  return { score, total: d.items.length, review };
+}
+function regionName(sets, mask) {
+  if (!mask) return 'Hech biriga kirmaydi';
+  const names = sets.filter((_, i) => mask & (1 << i));
+  return names.length === 1 ? `Faqat: ${names[0]}` : `Kesishma: ${names.join(' + ')}`;
+}
+
 async function topicsFor(env, user, subjectId) {
   const { results: topics } = await env.DB.prepare(
     `SELECT t.id, t.title, t.sort, t.unlock_pct, t.minutes,
             (SELECT COUNT(*) FROM questions q WHERE q.topic_id = t.id) AS qcount,
+            (SELECT COUNT(*) FROM topic_tasks k WHERE k.topic_id = t.id) AS extras,
             CASE WHEN t.image IS NULL THEN 0 ELSE LENGTH(t.image) END AS cover_v,
             (SELECT MAX(100.0 * a.score / a.total) FROM attempts a WHERE a.user_id = ? AND a.topic_id = t.id) AS best,
             EXISTS (SELECT 1 FROM topic_unlocks k WHERE k.user_id = ? AND k.topic_id = t.id AND k.charged = 1) AS keyed
@@ -190,7 +249,7 @@ async function topicsFor(env, user, subjectId) {
   return topics.map((t) => {
     const unlocked = prevOk || !!t.keyed;
     prevOk = (t.best ?? 0) >= t.unlock_pct;
-    return { id: t.id, title: t.title, best: t.best === null ? null : Math.round(t.best), unlocked, keyed: !!t.keyed, minutes: t.minutes, qcount: t.qcount, hasQuestions: t.qcount > 0, cover: t.cover_v || null };
+    return { id: t.id, title: t.title, best: t.best === null ? null : Math.round(t.best), unlocked, keyed: !!t.keyed, minutes: t.minutes, qcount: t.qcount, extras: t.extras, hasQuestions: t.qcount > 0, cover: t.cover_v || null };
   });
 }
 
@@ -626,7 +685,8 @@ export default {
       if (path === '/voice/tts' && req.method === 'POST') return voiceTts(env, req, user, h);
 
       if (path === '/subjects') {
-        const { results } = await env.DB.prepare('SELECT slug, title, icon, active, cert, uni FROM subjects ORDER BY sort, id').all();
+        const sec = url.searchParams.get('section');
+        const { results } = await env.DB.prepare(`SELECT slug, title, icon, active, cert, uni, section FROM subjects ${sec === 'all' ? '' : 'WHERE section = ?'} ORDER BY sort, id`).bind(...(sec === 'all' ? [] : [['cert', 'uni'].includes(sec) ? sec : 'main'])).all();
         return json(results, 200, h);
       }
 
@@ -789,6 +849,39 @@ export default {
         if (!v) return json({ error: 'not_found' }, 404, h);
         await env.DB.prepare('INSERT OR IGNORE INTO video_views (user_id, video_id) VALUES (?, ?)').bind(user.id, v.id).run();
         return json({ ok: true }, 200, h);
+      }
+
+
+      // ---------- Qo'shimcha topshiriq turlari: moslashtirish, krossvord, Eyler-Venn ----------
+      m = path.match(/^\/topics\/(\d+)\/tasks$/);
+      if (m && req.method === 'GET') {
+        if (!(await isUnlocked(env, user, Number(m[1])))) return json({ error: 'locked' }, 403, h);
+        const { results } = await env.DB.prepare(
+          `SELECT k.id, k.type, k.name, k.rule, k.minutes, r.best_pct AS best FROM topic_tasks k LEFT JOIN task_results r ON r.task_id = k.id AND r.user_id = ?
+           WHERE k.topic_id = ? ORDER BY k.sort, k.id`).bind(user.id, Number(m[1])).all();
+        const tp = await env.DB.prepare(`SELECT t.id, t.title, t.minutes, s.slug AS subject_slug, s.section, (SELECT COUNT(*) FROM questions q WHERE q.topic_id = t.id) AS qcount FROM topics t JOIN subjects s ON s.id = t.subject_id WHERE t.id = ?`).bind(Number(m[1])).first();
+        return json({ topic: tp, tasks: results }, 200, h);
+      }
+      m = path.match(/^\/tasks\/(\d+)$/);
+      if (m && req.method === 'GET') {
+        const k = await env.DB.prepare('SELECT id, topic_id, type, name, rule, minutes, data FROM topic_tasks WHERE id = ?').bind(Number(m[1])).first();
+        if (!k) return json({ error: 'not_found' }, 404, h);
+        if (!(await isUnlocked(env, user, k.topic_id))) return json({ error: 'locked' }, 403, h);
+        return json({ id: k.id, type: k.type, name: k.name, rule: k.rule, minutes: k.minutes, ...taskPublic(k.type, JSON.parse(k.data)) }, 200, h);
+      }
+      m = path.match(/^\/tasks\/(\d+)\/submit$/);
+      if (m && req.method === 'POST') {
+        const k = await env.DB.prepare('SELECT id, topic_id, type, data FROM topic_tasks WHERE id = ?').bind(Number(m[1])).first();
+        if (!k) return json({ error: 'not_found' }, 404, h);
+        if (!(await isUnlocked(env, user, k.topic_id))) return json({ error: 'locked' }, 403, h);
+        const d = await req.json();
+        const g = gradeTask(k.type, JSON.parse(k.data), d.answers);
+        const pct = g.total ? Math.round(100 * g.score / g.total) : 0;
+        await env.DB.prepare(`INSERT INTO task_results (user_id, task_id, score, total, best_pct) VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(user_id, task_id) DO UPDATE SET score = CASE WHEN excluded.best_pct > best_pct THEN excluded.score ELSE score END,
+          total = CASE WHEN excluded.best_pct > best_pct THEN excluded.total ELSE total END, best_pct = MAX(best_pct, excluded.best_pct), updated_at = datetime('now')`)
+          .bind(user.id, k.id, g.score, g.total, pct).run();
+        return json({ score: g.score, total: g.total, pct, review: g.review }, 200, h);
       }
 
       // ---------- Milliy sertifikatga tayyorlov (vaqtli sinov imtihoni) ----------
@@ -1025,6 +1118,34 @@ export default {
         return json({ ok: true }, 200, h);
       }
 
+
+      m = path.match(/^\/teacher\/topics\/(\d+)\/tasks$/);
+      if (m && req.method === 'GET') {
+        const { results } = await env.DB.prepare('SELECT id, type, name, minutes FROM topic_tasks WHERE topic_id = ? ORDER BY sort, id').bind(Number(m[1])).all();
+        return json(results, 200, h);
+      }
+      if (m && req.method === 'POST') {
+        const t = await env.DB.prepare('SELECT id FROM topics WHERE id = ?').bind(Number(m[1])).first();
+        if (!t) return json({ error: 'not_found' }, 404, h);
+        const d = await req.json();
+        const list = Array.isArray(d.tasks) ? d.tasks.slice(0, 10) : [];
+        const clean = [];
+        for (const x of list) {
+          const c = cleanTask(x); if (!c) return json({ error: 'bad_task' }, 400, h); clean.push(c);
+        }
+        if (!clean.length) return json({ error: 'bad_task' }, 400, h);
+        for (const c of clean) {
+          await env.DB.prepare('DELETE FROM topic_tasks WHERE topic_id = ? AND type = ? AND name = ?').bind(t.id, c.type, c.name).run();
+          await env.DB.prepare('INSERT INTO topic_tasks (topic_id, type, name, rule, minutes, data, sort) VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM topic_tasks WHERE topic_id = ?))')
+            .bind(t.id, c.type, c.name, c.rule, c.minutes, JSON.stringify(c.data), t.id).run();
+        }
+        return json({ added: clean.length }, 200, h);
+      }
+      if (m = path.match(/^\/teacher\/tasks\/(\d+)\/delete$/), m && req.method === 'POST') {
+        await env.DB.prepare('DELETE FROM topic_tasks WHERE id = ?').bind(Number(m[1])).run();
+        return json({ ok: true }, 200, h);
+      }
+
       if (path === '/teacher/questions/delete' && req.method === 'POST') {
         const { ids } = await req.json();
         const list = Array.isArray(ids) ? [...new Set(ids.map(Number))].filter(Number.isInteger).slice(0, 100) : [];
@@ -1063,7 +1184,7 @@ export default {
       // ---------- Admin: fanlar ----------
       if (path === '/admin/subjects' && req.method === 'GET') {
         const { results } = await env.DB.prepare(
-          `SELECT s.id, s.slug, s.title, s.icon, s.active, s.cert, s.uni,
+          `SELECT s.id, s.slug, s.title, s.icon, s.active, s.cert, s.uni, s.section,
                   (SELECT COUNT(*) FROM topics t WHERE t.subject_id = s.id) AS topics,
                   (SELECT COUNT(*) FROM questions q JOIN topics t ON t.id = q.topic_id WHERE t.subject_id = s.id) AS questions
            FROM subjects s ORDER BY s.sort, s.id`).all();
@@ -1077,8 +1198,9 @@ export default {
         let base = title.toLowerCase().replace(/[ʻʼ'‘’`´]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'fan';
         let slug = base;
         for (let i = 2; await env.DB.prepare('SELECT 1 FROM subjects WHERE slug = ?').bind(slug).first(); i++) slug = `${base}-${i}`;
-        const r = await env.DB.prepare('INSERT INTO subjects (slug, title, icon, active, sort) VALUES (?, ?, ?, 1, (SELECT COALESCE(MAX(sort), 0) + 1 FROM subjects))').bind(slug, title, icon).run();
-        return json({ id: r.meta.last_row_id, slug, title, icon, active: 1, cert: 0, topics: 0, questions: 0 }, 200, h);
+        const section = ['cert', 'uni'].includes(d.section) ? d.section : 'main';
+        const r = await env.DB.prepare('INSERT INTO subjects (slug, title, icon, active, sort, section, cert, uni) VALUES (?, ?, ?, 1, (SELECT COALESCE(MAX(sort), 0) + 1 FROM subjects), ?, ?, ?)').bind(slug, title, icon, section, section === 'cert' ? 1 : 0, section === 'uni' ? 1 : 0).run();
+        return json({ id: r.meta.last_row_id, slug, title, icon, active: 1, cert: section === 'cert' ? 1 : 0, uni: section === 'uni' ? 1 : 0, section, topics: 0, questions: 0 }, 200, h);
       }
       m = path.match(/^\/admin\/subjects\/(\d+)$/);
       if (m && req.method === 'POST') {

@@ -88,6 +88,10 @@
     'Universitetga tayyorlov': ['Подготовка к университету', 'University prep'], 'Vaqtli sinov, abituriyentlar uchun': ['Пробный тест на время для абитуриентов', 'Timed practice for applicants'],
     'Hozircha universitet bo\'limiga fan qo\'shilmagan. Administrator fanni shu bo\'limga qo\'shadi.': ['В раздел университета пока не добавлены предметы. Их добавит администратор.', 'No subjects have been added to the university section yet. The administrator will add them.'],
     'Bosh sahifa': ['Главная', 'Home'], 'Til': ['Язык', 'Language'],
+    'Test': ['Тест', 'Test'], '📝 Mavzular': ['📝 Темы', '📝 Topics'], 'Topshirish': ['Сдать', 'Submit'], 'Aniq topshirasizmi? Yana bosing': ['Точно сдать? Нажмите ещё раз', 'Submit for sure? Press again'],
+    'Mavzuga qaytish': ['К теме', 'Back to topic'], 'Tahlil': ['Разбор', 'Review'], '— sohani tanlang —': ['— выберите область —', '— choose a region —'], 'Hech biriga kirmaydi': ['Не входит ни в одно', 'Belongs to none'],
+    'Moslashtirish': ['Сопоставление', 'Matching'], 'Krossvord': ['Кроссворд', 'Crossword'], 'Eyler-Venn': ['Круги Эйлера', 'Euler-Venn'], 'Gorizontal →': ['По горизонтали →', 'Across →'], 'Vertikal ↓': ['По вертикали ↓', 'Down ↓'],
+    "Bu mavzuda hali topshiriq yo'q.": ['В этой теме пока нет заданий.', 'No tasks in this topic yet.'], 'Qoniqarli': ['Удовлетворительно', 'Satisfactory'],
   };
   // Raqamli iboralar: [regex, ruscha, inglizcha]
   const R = [
@@ -105,6 +109,8 @@
     [/^(\d+) ta urinish$/, 'Попыток: $1', '$1 attempts'], [/^Xatolar: (\d+) ta$/, 'Ошибок: $1', 'Mistakes: $1'], [/^(\d+) ta savol bazada$/, '$1 вопросов в базе', '$1 questions in the bank'],
     [/^Imtihon uchun savollar yetarli emas/, 'Недостаточно вопросов для экзамена', 'Not enough questions for the exam'], [/^ · eng yaxshi: (\d+)%$/, ' · лучший: $1%', ' · best: $1%'],
     [/^(\d+)-sinf$/, '$1-й класс', 'Grade $1'],
+    [/^Faqat: (.+)$/, 'Только: $1', 'Only: $1'], [/^Kesishma: (.+)$/, 'Пересечение: $1', 'Overlap: $1'], [/^Sizning javobingiz: (.+)$/, 'Ваш ответ: $1', 'Your answer: $1'], [/^To'g'ri javob: (.+)$/, 'Правильный ответ: $1', 'Correct answer: $1'],
+    [/^(\d+) savol \+ (\d+) topshiriq · (\d+) daqiqa$/, '$1 вопр. + $2 зад. · $3 мин', '$1 questions + $2 tasks · $3 min'], [/^(\d+) ta savol$/, '$1 вопросов', '$1 questions'],
   ];
   const T = {};
   for (const [k, v] of Object.entries(D)) T[norm(k)] = v;

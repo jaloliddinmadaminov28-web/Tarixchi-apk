@@ -105,7 +105,8 @@
   // Eski Tarixchi mavzu fayli (JSON): QZ = test, TF = to'g'ri/noto'g'ri. Moslashtirish va krossvord hozircha yuklanmaydi.
   function fromJson(text) {
     let o; try { o = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) { throw new Error("JSON fayl noto'g'ri tuzilgan"); }
-    if (!o || typeof o !== 'object' || (!Array.isArray(o.QZ) && !Array.isArray(o.TF))) throw new Error('JSON ichida QZ (test) yoki TF savollari topilmadi');
+    const hasCw = o && o.CW && Array.isArray(o.CW.words) && o.CW.words.length, hasD = o && Array.isArray(o.D) && o.D.length, hasEv = o && o.EV && Array.isArray(o.EV.items);
+    if (!o || typeof o !== 'object' || (!Array.isArray(o.QZ) && !Array.isArray(o.TF) && !hasCw && !hasD && !hasEv)) throw new Error('JSON ichida savol yoki topshiriq topilmadi (QZ, TF, D, CW, EV)');
     const grid = [['Savol', 'A', 'B', 'C', 'D', "To'g'ri javob", 'Tushuntirish']];
     for (const q of Array.isArray(o.QZ) ? o.QZ : []) {
       if (!Array.isArray(q) || !Array.isArray(q[1])) { grid.push(['']); continue; }
@@ -117,9 +118,14 @@
     }
     const tasks = Array.isArray(o.tasks) ? o.tasks : [];
     const used = tasks.filter((t) => t && (t.type === 'q' || t.type === 'tf')), minutes = used.reduce((n, t) => n + (Number(t.min) > 0 ? Number(t.min) : 0), 0);
-    const skipped = []; if (tasks.some((t) => t && t.type === 'm') || (Array.isArray(o.D) && o.D.length)) skipped.push('moslashtirish'); if (tasks.some((t) => t && t.type === 'cw') || (o.CW && o.CW.words)) skipped.push('krossvord');
+    // Qo'shimcha topshiriqlar: moslashtirish (D), krossvord (CW + CL), Eyler-Venn (EV)
+    const meta0 = (type) => tasks.find((t) => t && t.type === type) || {};
+    const extra = [], skipped = [];
+    if (hasD) { const t = meta0('m'); extra.push({ type: 'match', name: t.name || 'Moslashtiring', rule: t.rule, minutes: Number(t.min) || null, data: { pairs: o.D } }); }
+    if (hasCw) { const t = meta0('cw'); extra.push({ type: 'cw', name: t.name || 'Krossvord', rule: t.rule, minutes: Number(t.min) || null, data: { words: o.CW.words.map((w) => ({ n: w.n, a: w.a, r: w.r, c: w.c, d: w.d })), clues: Array.isArray(o.CL) ? o.CL : [] } }); }
+    if (hasEv) { const t = meta0('ev'); extra.push({ type: 'venn', name: t.name || o.EV.name || 'Eyler-Venn diagrammasi', rule: t.rule || o.EV.rule, minutes: Number(t.min) || null, data: { sets: o.EV.sets, items: o.EV.items } }); }
     const img = typeof o.img === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(o.img) && o.img.length <= 450000 ? o.img : undefined;
-    grid.meta = { title: String(o.name || o.short || '').slice(0, 120), minutes: Math.min(240, minutes) || null, skipped, image: img };
+    grid.meta = { title: String(o.name || o.short || '').slice(0, 120), minutes: Math.min(240, minutes) || null, skipped, image: img, tasks: extra };
     return grid;
   }
   async function readFile(file) {
@@ -128,8 +134,13 @@
     if (/\.json$/i.test(file.name)) return fromJson(new TextDecoder('utf-8').decode(buf));
     return /\.xlsx$/i.test(file.name) ? readXlsx(buf) : parseDelimited(new TextDecoder('utf-8').decode(buf));
   }
+  const vennTemplate = () => JSON.stringify({ id: 'namuna', name: 'Namuna mavzu',
+    tasks: [{ type: 'm', name: 'Shaxs va faoliyati', rule: "Chapdagini bosing, keyin o'ngdagi mosini.", min: 5 }, { type: 'cw', name: 'Krossvord', min: 5 }, { type: 'ev', name: 'Eyler-Venn: jonzotlar', rule: "Har bir jonzotni to'g'ri sohaga joylang.", min: 5 }],
+    D: [['Amir Temur', 'Sohibqiron'], ['Navoiy', 'Shoir'], ["Ulug'bek", 'Astronom']],
+    CW: { words: [{ n: 1, a: 'TEMUR', r: 0, c: 0, d: 'A' }, { n: 2, a: 'TURON', r: 0, c: 0, d: 'D' }] }, CL: ['Sohibqiron ismi', 'Qadimiy Markaziy Osiyo nomi'],
+    EV: { sets: ['Sut emizuvchilar', 'Uchuvchilar'], items: [['Sher', [0]], ["Qaldirg'och", [1]], ["Ko'rshapalak", [0, 1]], ['Baliq', []]] } }, null, 1);
   const template = () => '\uFEFFSavol;A;B;C;D;To\'g\'ri javob;Tushuntirish\n"Amir Temur qaysi yilda tug\'ilgan?";1336-yil;1370-yil;1405-yil;1219-yil;A;"Amir Temur 1336-yil 9-aprelda Kesh yaqinida tug\'ilgan."\n';
 
-  window.QImport = { parseGrid, parseDelimited, readXlsx, readFile, fromJson, template };
+  window.QImport = { parseGrid, parseDelimited, readXlsx, readFile, fromJson, template, vennTemplate };
   if (typeof module !== 'undefined') module.exports = window.QImport;
 })();

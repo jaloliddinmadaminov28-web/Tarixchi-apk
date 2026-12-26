@@ -17,6 +17,7 @@
   let tutorUsed = 0; let duelSeq = 10; const duelList = []; const duelOpen = [{ id: 7, creator: 'Dilnoza R.', topic: 'Amir Temur davri', subject: "O'zbekiston tarixi", stake: 10 }, { id: 8, creator: 'Jasur T.', topic: 'Qadimgi davlatlar', subject: "O'zbekiston tarixi", stake: 0 }];
   const duelView = (d) => ({ id: d.id, topic: d.topic, subject: d.subject, stake: d.stake, status: d.status, total: 5, opponent: d.opponent, can_play: !d.done, started: d.started, mine: { done: d.done, score: d.score, ms: d.ms },
     theirs: { done: true, score: d.done ? d.oppScore : null, ms: d.done ? 31000 : null }, result: d.result, prize: d.stake ? 2 * d.stake - 1 : 0, expires_at: Date.now() + 20 * 3600000 }); const best = {}; const keyed = new Set(); const earnedTx = () => tx.filter((x) => x.amount > 0 && (x.reason === 'test' || x.reason === 'xatolar')).reduce((s, x) => s + x.amount, 0); const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
+  const demoTasks = [{ id: 1, type: 'match', name: 'Shaxslar va faoliyati', rule: 'Chapdagini bosing, keyin o\'ngdagi mosini.', minutes: 5, pairs: [['Amir Temur', 'Sohibqiron'], ['Navoiy', 'Shoir'], ['Ulug\'bek', 'Astronom']] }, { id: 2, type: 'venn', name: 'Eyler-Venn: jonzotlar', rule: 'Har bir narsani to\'g\'ri sohaga joylang.', minutes: 5, sets: ['Sut emizuvchi', 'Uchuvchi'], items: [['Sher', [0]], ['Qaldirg\'och', [1]], ['Ko\'rshapalak', [0, 1]], ['Baliq', []]] }];
   const demoVideos = [{ id: 1, title: 'Amir Temur davri: kirish', url: 'https://youtu.be/dQw4w9WgXcQ', embed: null, seen: false }]; let demoUnlocked = false, certBest = null, certQs = []; const demoCert = new Set(['uz-tarix']); const certHist = [];
   const demoUsers = [{ id: 1, name: 'Dilnoza Rahimova', username: 'dilnoza.rahimova', role: 'student', grade: 7, active: 1, last_active: '2026-12-24', has_password: 1 }, { id: 2, name: 'Jasur Toshmatov', username: 'jasur.toshmatov', role: 'student', grade: 7, active: 0, last_active: null, has_password: 1 }, { id: 3, name: 'Malika Ustoz', username: 'malika', role: 'teacher', grade: null, active: 1, last_active: '2026-12-25', has_password: 1 }];
   const rpw = () => Math.random().toString(36).slice(2, 10).replace(/[01lio]/g, 'x');
@@ -30,7 +31,7 @@
     adminUnlock: (pw) => { if (pw !== 'demo') return Promise.reject(new Error('bad_panel_password')); demoUnlocked = true; return delay({ unlocked: true }); },
     adminLock: () => { demoUnlocked = false; return delay({ unlocked: false }); },
     adminSubjects: () => delay(subjects.map((s, i) => ({ id: i + 1, slug: s.slug, title: s.title, icon: s.icon, active: s.active, cert: demoCert.has(s.slug) ? 1 : 0, topics: (topics[s.slug] || []).length, questions: s.slug === 'uz-tarix' ? 5 : 0 }))),
-    adminSubjectCreate: (title, icon) => { subjects.push({ slug: 'yangi-' + subjects.length, title, icon: icon || '📚', active: 1 }); return delay({ ok: true }); },
+    adminSubjectCreate: (title, icon, section) => { subjects.push({ slug: 'yangi-' + subjects.length, title, icon: icon || '📚', active: 1, ...(section && section !== 'main' ? { section, [section]: 1 } : {}) }); return delay({ ok: true }); },
     adminSubjectUpdate: (id, d) => { const s = subjects[id - 1]; if (d.title) s.title = d.title; if (d.icon) s.icon = d.icon; if (d.active !== undefined) s.active = d.active ? 1 : 0; if (d.cert !== undefined) d.cert ? demoCert.add(s.slug) : demoCert.delete(s.slug); return delay({ ok: true }); },
     certSubjects: () => delay([{ slug: 'uz-tarix', title: "O'zbekiston tarixi", icon: '🏛️', questions: 5, best: certBest }]),
     certHistory: () => delay(certHist.slice()),
@@ -41,15 +42,24 @@
     adminBulk: (names, grade) => delay(names.map((n) => demoAdd(n, 'student', grade))),
     adminUpdate: (id, d) => { const u = demoUsers.find((x) => x.id === id); Object.assign(u, d.active !== undefined ? { ...d, active: d.active ? 1 : 0 } : d); return delay({ ...u }); },
     adminPassword: (id) => delay({ id, username: demoUsers.find((x) => x.id === id).username, password: rpw() }),
-    subjects: () => delay(subjects),
+    subjects: (section) => delay(section === 'uni' || section === 'cert' ? subjects.filter((s) => s.section === section) : section === 'all' ? subjects : subjects.filter((s) => !s.section)),
     topics: (slug) => {
       let prevOk = true;
       return delay((topics[slug] || []).map(([id, title]) => {
-        const t = { id, title, best: best[id] ?? null, unlocked: prevOk || keyed.has(id), keyed: keyed.has(id), hasQuestions: !!Q[id], qcount: (Q[id] || []).length, minutes: 10, cover: null };
+        const t = { id, title, best: best[id] ?? null, unlocked: prevOk || keyed.has(id), keyed: keyed.has(id), hasQuestions: !!Q[id], extras: id === 3 ? 2 : 0, qcount: (Q[id] || []).length, minutes: 10, cover: null };
         prevOk = (best[id] ?? 0) >= 70; return t;
       }));
     },
     questions: (id) => delay((Q[Number(id)] || []).map((q, i) => ({ id: id * 100 + i, text: q[0], options: q[1] }))),
+    topicTasks: (id) => delay({ topic: { id, title: 'Mavzu', qcount: (Q[id] || []).length, minutes: 10, subject_slug: 'uz-tarix', section: 'main' }, tasks: demoTasks.map((t) => ({ id: t.id, type: t.type, name: t.name, rule: t.rule, minutes: t.minutes, best: t.best ?? null })) }),
+    task: (id) => { const t = demoTasks.find((x) => x.id === Number(id)); return delay(t.type === 'match' ? { ...t, lefts: t.pairs.map((p) => p[0]).reverse(), rights: t.pairs.map((p) => p[1]) } : { ...t, sets: t.sets, items: t.items.map((i) => i[0]) }); },
+    taskSubmit: (id, answers) => { const t = demoTasks.find((x) => x.id === Number(id)); let score = 0; const review = [];
+      if (t.type === 'match') t.pairs.forEach(([l, r]) => { const g = answers.find((a) => a.left === l); const ok = !!g && g.right === r; if (ok) score++; review.push({ text: l, ok, correct: r, chosen: g ? g.right : null }); });
+      else t.items.forEach(([x, reg]) => { const g = answers.find((a) => a.text === x); const m = reg.reduce((n, i) => n | (1 << i), 0); const ok = !!g && g.region === m; if (ok) score++; review.push({ text: x, ok, correct: m ? 'Sohada' : 'Hech biriga kirmaydi', chosen: g ? String(g.region) : null }); });
+      const total = review.length, pct = Math.round(100 * score / total); t.best = Math.max(t.best || 0, pct); return delay({ score, total, pct, review }); },
+    teacherTasks: () => delay(demoTasks.map((t) => ({ id: t.id, type: t.type, name: t.name, minutes: t.minutes }))),
+    teacherTasksAdd: (id, tasks) => delay({ added: tasks.length }),
+    teacherTaskDelete: () => delay({ ok: true }),
     questionsMeta: (id) => delay({ minutes: 10, questions: (Q[Number(id)] || []).map((q, i) => ({ id: id * 100 + i, text: q[0], options: q[1] })) }),
     subjectVideos: () => delay(demoVideos.slice()),
     videoSeen: (id) => { const v = demoVideos.find((x) => x.id === id); if (v) v.seen = true; return delay({ ok: true }); },

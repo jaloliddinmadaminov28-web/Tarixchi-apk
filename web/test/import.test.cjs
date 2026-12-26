@@ -36,6 +36,14 @@ test('eski Tarixchi JSON: test va to\'g\'ri/noto\'g\'ri yuklanadi, krossvord o\'
   const g = I.fromJson(j), r = I.parseGrid(g);
   assert.equal(r.questions.length, 2); assert.equal(r.errors.length, 0);
   assert.equal(r.questions[0].correct, 2); assert.equal(r.questions[1].correct, 1);
-  assert.equal(g.meta.minutes, 15); assert.deepEqual(g.meta.skipped, ['krossvord']);
+  assert.equal(g.meta.minutes, 15); assert.deepEqual(g.meta.skipped, []); assert.equal(g.meta.tasks.length, 0);
   assert.throws(() => I.fromJson('{"a":1}'));
+});
+
+test('JSON: moslashtirish, krossvord va Eyler-Venn topshiriqlari ajratiladi', () => {
+  const j = JSON.stringify({ name: 'M', tasks: [{ type: 'm', name: 'Juftlik', min: 7 }, { type: 'cw', min: 9 }], D: [['a', 'b'], ['c', 'd'], ['e', 'f']], CW: { words: [{ n: 1, a: 'AB', r: 0, c: 0, d: 'A' }] }, CL: ['Ta\'rif'], EV: { sets: ['X', 'Y'], items: [['p', [0]], ['q', [1]], ['r', []]] } });
+  const g = I.fromJson(j);
+  assert.deepEqual(g.meta.tasks.map((t) => t.type), ['match', 'cw', 'venn']);
+  assert.equal(g.meta.tasks[0].minutes, 7); assert.equal(g.meta.tasks[1].data.clues[0], "Ta'rif");
+  assert.equal(I.parseGrid(g).questions.length, 0);
 });
