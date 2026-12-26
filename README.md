@@ -21,6 +21,8 @@ Kod `main` ga tushsa: Worker Cloudflare Builds orqali, sayt Netlify orqali o'zi 
 
 AI ustoz (matn) Cloudflare Workers AI da ishlaydi (`wrangler.toml` dagi `[ai]`), kalit kerak emas.
 
+Kutubxona fayllari R2 omborida (`tarixchi2-files`) saqlanadi; bitta fayl 95 MB gacha, jami 9,5 GB.
+
 Ixtiyoriy oddiy o'zgaruvchilar: `ADMIN_USERNAME` (admin), `PBKDF2_ITER` (parol heshi murakkabligi, 10000; Cloudflare "CPU time exceeded" xatosi chiqsa kamaytiring), `TUTOR_MODEL`, `TUTOR_DAILY_LIMIT` (20), `VOICE_DAILY_LIMIT` (20), `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL` (`eleven_v3`), `ALLOWED_ORIGIN` (vergul bilan ajratilgan saytlar ro'yxati; `wrangler.toml` da).
 Kalitlarni hech qachon kodga yoki chatga yozmang. Chatga tushib qolsa, darrov yangilang (Rotate).
 

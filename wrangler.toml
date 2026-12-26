@@ -13,5 +13,10 @@ database_id = "aacea163-72fd-4fd6-b605-30192591c1b6"
 [ai]
 binding = "AI"
 
+# Kutubxona fayllari (kitob, audiokitob)
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "tarixchi2-files"
+
 [vars]
 ALLOWED_ORIGIN = "https://tarixchi2.netlify.app,https://venerable-horse-704fcc.netlify.app"
