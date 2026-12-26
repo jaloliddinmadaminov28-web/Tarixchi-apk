@@ -29,7 +29,37 @@ window.TarixLib = function (c) {
   let lib = null;
   const pdfjs = () => (lib = lib || import('../vendor/pdfjs/pdf.min.mjs').then((m) => { m.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.mjs'; return m; }).catch((e) => { lib = null; throw e; }));
 
+  const GRADES = [5, 6, 7, 8, 9, 10, 11];
+  const SUBJECTS = ['Ona tili', 'Adabiyot', 'Matematika', 'Algebra', 'Geometriya', 'Fizika', 'Kimyo', 'Biologiya', 'Geografiya', "O'zbekiston tarixi", 'Jahon tarixi', 'Ingliz tili', 'Rus tili', 'Informatika', 'Huquq'];
+  const tile = (href, icon, title, sub, notr) => h('a', { class: 'card', href }, h('span', { class: 'ico' }, icon), h('b', { 'data-notr': notr ? '' : false }, title), h('span', { class: 'mu' }, sub));
+  const count = (list) => `${list.reduce((n, s) => n + s.books, 0)} ta kitob`;
+  // Kitob fayli uchun "O'qish" va "Yuklab olish" tugmalari
+  const actions = (bookId, f) => {
+    const url = A.fileUrl(f.url), pdf = f.mime === 'application/pdf';
+    return h('div', { class: 'row', style: 'gap:8px' },
+      pdf ? h('a', { class: 'btn', style: 'flex:1', href: `#/read/${bookId}-${f.id}` }, "O'qish") : null,
+      h('a', { class: 'btn gold', style: 'flex:1', href: url + (url.startsWith('blob:') ? '' : '&dl=1'), download: f.title + (pdf ? '.pdf' : '.epub'), target: '_blank', rel: 'noopener' }, '⬇ Yuklab olish'));
+  };
+  const fileCard = (bookId, f) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px;margin-bottom:8px' },
+    h('div', null, h('b', { 'data-notr': '' }, f.title), h('div', { class: 'mu', 'data-notr': '' }, (f.size / 1048576).toFixed(1) + ' MB')), actions(bookId, f));
+
   const S = {};
+  S.grade = async (g) => {
+    setNav('home'); loading();
+    const grade = Number(g);
+    if (!GRADES.includes(grade)) return fail();
+    const list = (await A.library()).shelves.filter((s) => s.section === 'textbook' && s.grade === grade);
+    const err = msg();
+    const add = async (title) => { await A.shelfAdd({ section: 'textbook', title, grade }); await S.grade(g); };
+    const have = new Set(list.map((s) => s.title.toLowerCase()));
+    show(row(back('#/library/textbook'), h('h1', null, `${grade}-sinf`)),
+      list.length ? h('div', { class: 'grid' }, list.map((s) => tile('#/shelf/' + s.id, '📘', s.title, `${s.books} ta kitob`, true))) : h('p', { class: 'mu' }, "Bu sinfga hali fan qo'shilmagan."),
+      isTeacher() ? [h('h2', null, "Fan qo'shish"),
+        h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px' }, SUBJECTS.filter((n) => !have.has(n.toLowerCase())).map((n) => h('button', { class: 'pill', type: 'button', 'data-notr': '', style: 'color:var(--tx)', onclick: async (e) => {
+          e.target.disabled = true; try { await add(n); } catch (x) { e.target.disabled = false; err.textContent = errText(x); }
+        } }, '+ ' + n))),
+        form('Boshqa fan', err, [input('title', 'Fan nomi', { required: true })], "Fan qo'shish", (f) => add(f.title.value))] : null);
+  };
   S.read = async (ids) => {
     shut(); setNav(null); loading();
     const [bookId, fileId] = String(ids || '').split('-').map(Number);
@@ -112,25 +142,35 @@ window.TarixLib = function (c) {
         Object.entries(SEC).map(([k, [icon, title]]) => link('#/library/' + k, icon, title, `${lib.shelves.filter((s) => s.section === k).reduce((n, s) => n + s.books, 0)} ta kitob`)));
     }
     const list = lib.shelves.filter((s) => s.section === section);
-    const err = msg(), textbook = section === 'textbook';
-    const grade = textbook ? h('select', { class: 'opt', name: 'grade', 'aria-label': 'Sinf' }, Array.from({ length: 11 }, (_, i) => h('option', { value: i + 1 }, `${i + 1}-sinf`))) : null;
+    if (section === 'textbook') {
+      return show(row(back('#/library'), h('h1', null, SEC[section][1])),
+        h('div', { class: 'grid' }, GRADES.map((g) => tile('#/grade/' + g, '🎒', `${g}-sinf`, count(list.filter((s) => s.grade === g))))));
+    }
+    const err = msg();
     show(row(back('#/library'), h('h1', null, SEC[section][1])),
       list.length ? null : h('p', { class: 'mu' }, "Hali javon yo'q."),
       list.map((s) => link('#/shelf/' + s.id, '🗂️', raw(s.title), `${s.books} ta kitob`)),
-      isTeacher() ? form('Yangi javon', err, [grade, input('title', textbook ? 'Javon nomi (ixtiyoriy)' : 'Janr nomi')], "Javon qo'shish", async (f) => {
-        await A.shelfAdd({ section, title: f.title.value, grade: textbook ? Number(f.grade.value) : null }); await S.library(section);
+      isTeacher() ? form('Yangi javon', err, [input('title', 'Janr nomi', { required: true })], "Javon qo'shish", async (f) => {
+        await A.shelfAdd({ section, title: f.title.value }); await S.library(section);
       }) : null);
   };
 
   S.shelf = async (id) => {
     setNav('home'); loading();
-    const r = await A.shelf(id), err = msg();
-    show(row(back('#/library/' + r.shelf.section), h('h1', { 'data-notr': '' }, r.shelf.title)),
+    const r = await A.shelf(id), err = msg(), textbook = r.shelf.section === 'textbook';
+    const up = textbook ? '#/grade/' + r.shelf.grade : '#/library/' + r.shelf.section;
+    // darslikda kitob(lar) fayllari shu sahifaning o'zida ko'rinadi (ikki qismli fanlarda ikkalasi ham)
+    const full = textbook ? await Promise.all(r.books.map((b) => A.book(b.id))) : null;
+    show(row(back(up), h('h1', { 'data-notr': '' }, r.shelf.title)),
+      textbook ? h('p', { class: 'mu', style: 'margin-top:-6px' }, `${r.shelf.grade}-sinf`) : null,
       r.books.length ? null : h('p', { class: 'mu' }, "Bu javonda hali kitob yo'q."),
-      r.books.map((b) => link('#/book/' + b.id, SEC[r.shelf.section][0], raw(b.title), b.author)),
+      textbook ? r.books.map((b, n) => h('section', null, h('h2', { 'data-notr': '' }, b.title),
+        full[n].files.length ? full[n].files.map((f) => fileCard(b.id, f)) : h('p', { class: 'mu' }, 'Fayl hali yuklanmagan.'),
+        isTeacher() ? h('a', { class: 'mu', href: '#/book/' + b.id }, '✏️ Fayllarni boshqarish') : null))
+        : r.books.map((b) => link('#/book/' + b.id, SEC[r.shelf.section][0], raw(b.title), b.author)),
       isTeacher() ? [form('Yangi kitob', err, [input('title', 'Kitob nomi', { required: true }), input('author', 'Muallif (ixtiyoriy)')], "Kitob qo'shish", async (f) => {
         const made = await A.bookAdd({ shelf_id: Number(id), title: f.title.value, author: f.author.value }); c.route('#/book/' + made.id);
-      }), remove("Javon va undagi hamma kitoblar o'chirilsinmi?", async () => { await A.shelfDelete(id); c.route('#/library/' + r.shelf.section); }, "Javonni o'chirish")] : null);
+      }), remove("Javon va undagi hamma kitoblar o'chirilsinmi?", async () => { await A.shelfDelete(id); c.route(up); }, "Javonni o'chirish")] : null);
   };
 
   function player(book, files) {
@@ -174,12 +214,11 @@ window.TarixLib = function (c) {
     const { book, files } = r, isAudio = book.section === 'audio', err = msg();
     const pick = h('input', { type: 'file', multiple: true, 'aria-label': 'Fayl tanlash', accept: isAudio ? '.mp3,.m4a,.m4b,.ogg,.opus,audio/*' : '.pdf,.epub,application/pdf' });
     const progress = h('p', { role: 'status', class: 'mu', style: 'margin:0' });
-    const mb = (n) => (n / 1048576).toFixed(1) + ' MB';
     show(row(back('#/shelf/' + book.shelf_id), h('h1', { 'data-notr': '' }, book.title)),
       book.author ? h('p', { class: 'mu', 'data-notr': '' }, book.author) : null,
       files.length ? null : h('p', { class: 'mu' }, 'Fayl hali yuklanmagan.'),
       isAudio ? (files.length ? player(book, files) : null)
-        : files.map((f) => h('a', { class: 'card', style: 'margin-bottom:8px', ...(f.mime === 'application/pdf' ? { href: `#/read/${book.id}-${f.id}` } : { href: A.fileUrl(f.url), target: '_blank', rel: 'noopener' }) }, h('span', { class: 'ico' }, '📄'), h('span', { class: 'grow' }, h('b', { 'data-notr': '' }, f.title), h('div', { class: 'mu' }, mb(f.size))), h('em', null, "O'qish"))),
+        : files.map((f) => fileCard(book.id, f)),
       isTeacher() ? [
         r.storage ? form('Fayl yuklash', err, [h('div', { class: 'mu' }, isAudio ? 'MP3, M4A yoki OGG. Har bir fayl 95 MB gacha.' : 'PDF yoki EPUB. Har bir fayl 95 MB gacha.'), pick, progress], 'Yuklash', async () => {
           const chosen = [...pick.files].sort((a, b) => a.name.localeCompare(b.name, 'uz', { numeric: true }));

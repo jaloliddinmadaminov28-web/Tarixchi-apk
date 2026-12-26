@@ -856,6 +856,7 @@ test('kutubxona: o\'quvchi faqat o\'qiydi; ustoz javon, kitob, audio yuklaydi; c
   const part = await worker.fetch(new Request(url, { headers: { Range: 'bytes=1-2' } }), env);
   assert.equal(part.status, 206); assert.equal(part.headers.get('Content-Range'), 'bytes 1-2/5');
   assert.deepEqual([...new Uint8Array(await part.arrayBuffer())], [2, 3]);
+  assert.match((await worker.fetch(new Request(url + '&dl=1'), env)).headers.get('Content-Disposition'), /^attachment;/);
   assert.equal((await worker.fetch(new Request(url.replace(/t=.*/, 't=soxta')), env)).status, 404);
   assert.equal((await call('POST', `/library/shelves/${shelf}/delete`, 'tok2', {})).status, 200);
   assert.equal(env.FILES.m.size, 0);

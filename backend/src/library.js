@@ -26,7 +26,7 @@ export async function serveFile(req, env, url, id, h) {
   ).bind(await sha256(t), id).first();
   if (!f || !env.FILES) return new Response('Not found', { status: 404, headers: h });
   const headers = { ...h, 'Content-Type': f.mime, 'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=3600',
-    'Cross-Origin-Resource-Policy': 'cross-site', 'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(f.title)}.${f.r2_key.split('.').pop()}` };
+    'Cross-Origin-Resource-Policy': 'cross-site', 'Content-Disposition': `${url.searchParams.get('dl') === '1' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(f.title)}.${f.r2_key.split('.').pop()}` };
   const m = (req.headers.get('Range') || '').match(/^bytes=(\d*)-(\d*)$/);
   let start = 0, end = f.size - 1, partial = false;
   if (m && (m[1] || m[2])) {
