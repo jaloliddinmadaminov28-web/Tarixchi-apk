@@ -17,10 +17,11 @@ Kod `main` ga tushsa: Worker Cloudflare Builds orqali, sayt Netlify orqali o'zi 
 |---|---|---|
 | `ADMIN_PASSWORD` | birinchi admin paroli (login: `admin`) | ha |
 | `ADMIN_PANEL_PASSWORD` | Boshqaruv (admin) bo'limini ochadigan alohida parol | ha |
-| `GEMINI_API_KEY` | AI ustoz (matn) | AI ustoz uchun |
 | `ELEVENLABS_API_KEY` | ovozli rejim | ixtiyoriy |
 
-Ixtiyoriy oddiy o'zgaruvchilar: `ADMIN_USERNAME` (admin), `PBKDF2_ITER` (parol heshi murakkabligi, 10000; Cloudflare "CPU time exceeded" xatosi chiqsa kamaytiring), `GEMINI_MODEL`, `TUTOR_DAILY_LIMIT` (20), `VOICE_DAILY_LIMIT` (20), `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL` (`eleven_v3`), `ALLOWED_ORIGIN` (vergul bilan ajratilgan saytlar ro'yxati; `wrangler.toml` da).
+AI ustoz (matn) Cloudflare Workers AI da ishlaydi (`wrangler.toml` dagi `[ai]`), kalit kerak emas.
+
+Ixtiyoriy oddiy o'zgaruvchilar: `ADMIN_USERNAME` (admin), `PBKDF2_ITER` (parol heshi murakkabligi, 10000; Cloudflare "CPU time exceeded" xatosi chiqsa kamaytiring), `TUTOR_MODEL`, `TUTOR_DAILY_LIMIT` (20), `VOICE_DAILY_LIMIT` (20), `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL` (`eleven_v3`), `ALLOWED_ORIGIN` (vergul bilan ajratilgan saytlar ro'yxati; `wrangler.toml` da).
 Kalitlarni hech qachon kodga yoki chatga yozmang. Chatga tushib qolsa, darrov yangilang (Rotate).
 
 ## Dinor iqtisodiyoti
@@ -32,7 +33,7 @@ Telegram orqali kirish kodi saqlangan, lekin o'chirilgan (`TG_LOGIN=1` bilan yoq
 
 ## Ishga tushirish ro'yxati
 1. Netlify `tarixchi2`: GitHub repo ulangan, Base va Publish directory = `web`, Build command bo'sh; Visitor access (SSO) o'chirilgan.
-2. Cloudflare Worker secretlari: `ADMIN_PASSWORD` (o'zingiz o'ylab toping, uzun bo'lsin), `GEMINI_API_KEY`, ixtiyoriy `ELEVENLABS_API_KEY`.
+2. Cloudflare Worker secretlari: `ADMIN_PASSWORD` (o'zingiz o'ylab toping, uzun bo'lsin), ixtiyoriy `ELEVENLABS_API_KEY`.
 3. Saytda login `admin` va `ADMIN_PASSWORD` bilan kiring → birinchi kirishda admin hisobi yaratiladi. Profil (👤) sahifasida parolni almashtiring: shundan keyin faqat yangi parol ishlaydi, `ADMIN_PASSWORD` kuchini yo'qotadi.
 4. Admin panelda ustoz yarating (rol: Ustoz) va o'quvchilarni qo'shing.
 5. Ustoz paneli → mavzu yarating → "Savol yuklash" (Excel/CSV). Eski savollar uchun: `node tools/convert-old-topics.mjs topics.json chiqish`.

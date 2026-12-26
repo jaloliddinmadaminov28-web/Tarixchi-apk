@@ -134,7 +134,7 @@
     tutor: (message, topic_id, history) => {
       if (tutorUsed >= 20) return Promise.reject(new Error('daily_limit'));
       tutorUsed++;
-      const reply = "Demo javob: haqiqiy AI ustoz ishlaganda bu yerda Gemini javobi chiqadi. Siz yozdingiz: «" + message.slice(0, 80) + "». Keling, birga o'ylaymiz: bu mavzuning eng muhim sanasi yoki shaxsi kim edi?";
+      const reply = "Demo javob: haqiqiy AI ustoz ishlaganda bu yerda AI javobi chiqadi. Siz yozdingiz: «" + message.slice(0, 80) + "». Keling, birga o'ylaymiz: bu mavzuning eng muhim sanasi yoki shaxsi kim edi?";
       return delay({ reply, left: 20 - tutorUsed });
     },
     submit: (id, answers) => {

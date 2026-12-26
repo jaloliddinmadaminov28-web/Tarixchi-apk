@@ -260,9 +260,10 @@ async function isUnlocked(env, user, topicId) {
   return !!list.find((x) => x.id === Number(topicId))?.unlocked;
 }
 
-// ---- AI ustoz (matnli, Gemini) ----
+// ---- AI ustoz (matnli, Cloudflare Workers AI) ----
 const TUTOR_LIMIT = 20;            // bir foydalanuvchiga kuniga (Toshkent kuni)
 const TUTOR_MAX_CHARS = 1000;
+const TUTOR_MODEL = '@cf/google/gemma-4-26b-a4b-it';
 const TUTOR_SYSTEM = `Sen "Tarixchi" ta'lim ilovasining AI ustozisan. O'quvchilar maktab o'quvchilari.
 Qoidalar:
 - Faqat o'zbek tilida (lotin yozuvida), sodda, mehribon va qisqa javob ber (6-8 gapdan oshmasin).
@@ -283,7 +284,7 @@ async function tutorReply(env, body, user) {
     const text = cleanText(t && t.text);
     if (text && (t.role === 'user' || t.role === 'model')) contents.push({ role: t.role, parts: [{ text }] });
   }
-  // Gemini suhbat navbati: birinchi xabar 'user' bo'lishi kerak va rollar almashib kelishi kerak
+  // Suhbat navbati: birinchi xabar 'user' bo'lishi kerak va rollar almashib kelishi kerak
   while (contents.length && contents[0].role !== 'user') contents.shift();
   const turns = [];
   for (const c of contents) { if (!turns.length || turns[turns.length - 1].role !== c.role) turns.push(c); }
@@ -306,7 +307,7 @@ async function tutorReply(env, body, user) {
     }
   }
 
-  // Kunlik limit: avval band qilamiz (poyga holatiga qarshi), Gemini xato bersa qaytaramiz
+  // Kunlik limit: avval band qilamiz (poyga holatiga qarshi), model xato bersa qaytaramiz
   const limit = Number(env.TUTOR_DAILY_LIMIT) > 0 ? Number(env.TUTOR_DAILY_LIMIT) : TUTOR_LIMIT;
   const day = "date('now','+5 hours')";
   await env.DB.prepare(`INSERT OR IGNORE INTO tutor_usage (user_id, day, n) VALUES (?, ${day}, 0)`).bind(user.id).run();
@@ -314,33 +315,20 @@ async function tutorReply(env, body, user) {
   if (!claim.meta || claim.meta.changes !== 1) return { status: 429, error: 'daily_limit', limit };
   const release = () => env.DB.prepare(`UPDATE tutor_usage SET n = MAX(n - 1, 0) WHERE user_id = ? AND day = ${day}`).bind(user.id).run();
 
-  if (!env.GEMINI_API_KEY) { await release(); return { status: 503, error: 'tutor_unavailable' }; }
-  // Model nomi o'zgarib turadi: GEMINI_MODEL birinchi, topilmasa (404) zaxira modellar sinab ko'riladi
-  const clean = (m) => String(m || '').replace(/[^\w.\-]/g, '');
-  const models = [...new Set([clean(env.GEMINI_MODEL), 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'].filter(Boolean))];
-  const payload = JSON.stringify({
-    systemInstruction: { parts: [{ text: TUTOR_SYSTEM + (ctx ? '\n\n' + ctx : '') }] },
-    contents: turns,
-    generationConfig: { maxOutputTokens: 700, temperature: 0.6 },
-  });
+  if (!env.AI) { await release(); return { status: 503, error: 'tutor_unavailable' }; }
+  const messages = [{ role: 'system', content: TUTOR_SYSTEM + (ctx ? '\n\n' + ctx : '') },
+    ...turns.map((t) => ({ role: t.role === 'model' ? 'assistant' : 'user', content: t.parts[0].text }))];
   let text = '';
   try {
-    let data = null;
-    for (const model of models) {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-        body: payload,
-      });
-      if (res.status === 404) continue;
-      if (!res.ok) throw new Error('gemini_' + res.status);
-      data = await res.json();
-      break;
-    }
-    if (!data) throw new Error('gemini_no_model');
-    text = ((data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || []).map((p) => p.text || '').join('').trim();
-    if (!text) throw new Error('gemini_empty');
+    // Kalit kerak emas: model wrangler.toml dagi [ai] bog'lanishi orqali chaqiriladi.
+    const out = await env.AI.run(env.TUTOR_MODEL || TUTOR_MODEL, {
+      messages, max_completion_tokens: 700, temperature: 0.4, chat_template_kwargs: { enable_thinking: false },
+    });
+    const choice = out && out.choices && out.choices[0];
+    text = String((choice && choice.message && choice.message.content) || (out && out.response) || '').trim();
+    if (!text) throw new Error('ai_empty');
   } catch (e) {
+    console.error('tutor', e && e.message); // Cloudflare loglarida sababi ko'rinadi
     await release();
     return { status: 502, error: 'tutor_failed' };
   }

@@ -9,5 +9,9 @@ binding = "DB"
 database_name = "tarixchi2"
 database_id = "aacea163-72fd-4fd6-b605-30192591c1b6"
 
+# AI ustoz: Cloudflare Workers AI (kalit kerak emas)
+[ai]
+binding = "AI"
+
 [vars]
 ALLOWED_ORIGIN = "https://tarixchi2.netlify.app,https://venerable-horse-704fcc.netlify.app"
