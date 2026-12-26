@@ -21,9 +21,18 @@
     adminSubjects: () => call('/admin/subjects'),
     adminSubjectCreate: (title, icon) => call('/admin/subjects', { method: 'POST', body: JSON.stringify({ title, icon }) }),
     adminSubjectUpdate: (id, d) => call(`/admin/subjects/${id}`, { method: 'POST', body: JSON.stringify(d) }),
-    certSubjects: () => call('/cert/subjects'),
-    certHistory: () => call('/cert/history'),
-    certStart: (slug, count) => call('/cert/start', { method: 'POST', body: JSON.stringify({ slug, count }) }),
+    certSubjects: (track) => call('/cert/subjects?track=' + (track || 'cert')),
+    certHistory: (track) => call('/cert/history?track=' + (track || 'cert')),
+    certStart: (slug, count, track) => call('/cert/start', { method: 'POST', body: JSON.stringify({ slug, count, track: track || 'cert' }) }),
+    questionsMeta: (id) => call(`/topics/${id}/questions?meta=1`),
+    subjectVideos: (slug) => call(`/subjects/${slug}/videos`),
+    videoSeen: (id) => call(`/videos/${id}/seen`, { method: 'POST', body: '{}' }),
+    subjectHistory: (slug) => call(`/subjects/${slug}/history`),
+    teacherTopicUpdate: (id, d) => call(`/teacher/topics/${id}`, { method: 'POST', body: JSON.stringify(d) }),
+    teacherTopicDelete: (id) => call(`/teacher/topics/${id}/delete`, { method: 'POST', body: '{}' }),
+    teacherVideoAdd: (d) => call('/teacher/videos', { method: 'POST', body: JSON.stringify(d) }),
+    teacherVideoDelete: (id) => call(`/teacher/videos/${id}/delete`, { method: 'POST', body: '{}' }),
+    coverUrl: (id, v) => `${base}/topics/${id}/cover?v=${v || 1}`,
     certSubmit: (id, answers) => call(`/cert/${id}/submit`, { method: 'POST', body: JSON.stringify({ answers }) }),
     adminUsers: () => call('/admin/users'),
     adminCreate: (d) => call('/admin/users', { method: 'POST', body: JSON.stringify(d) }),
@@ -71,5 +80,5 @@
       return res.blob();
     },
     submit: (id, answers) => call(`/topics/${id}/submit`, { method: 'POST', body: JSON.stringify({ answers }) }),
-  } : { demo: true, store, ...window.MockApi };
+  } : { demo: true, store, coverUrl: () => null, ...window.MockApi };
 })();

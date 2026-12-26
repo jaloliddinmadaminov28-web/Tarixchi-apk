@@ -963,7 +963,7 @@ export default {
 
       if (path === '/teacher/topics' && req.method === 'GET') {
         const { results } = await env.DB.prepare(
-          `SELECT t.id, t.title, s.slug AS subject_slug, s.title AS subject,
+          `SELECT t.id, t.title, t.minutes, CASE WHEN t.image IS NULL THEN 0 ELSE LENGTH(t.image) END AS cover, s.slug AS subject_slug, s.title AS subject,
                   (SELECT COUNT(*) FROM questions q WHERE q.topic_id = t.id) AS questions
            FROM topics t JOIN subjects s ON s.id = t.subject_id ORDER BY s.sort, t.sort, t.id`).all();
         return json(results, 200, h);

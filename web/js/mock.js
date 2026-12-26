@@ -17,7 +17,7 @@
   let tutorUsed = 0; let duelSeq = 10; const duelList = []; const duelOpen = [{ id: 7, creator: 'Dilnoza R.', topic: 'Amir Temur davri', subject: "O'zbekiston tarixi", stake: 10 }, { id: 8, creator: 'Jasur T.', topic: 'Qadimgi davlatlar', subject: "O'zbekiston tarixi", stake: 0 }];
   const duelView = (d) => ({ id: d.id, topic: d.topic, subject: d.subject, stake: d.stake, status: d.status, total: 5, opponent: d.opponent, can_play: !d.done, started: d.started, mine: { done: d.done, score: d.score, ms: d.ms },
     theirs: { done: true, score: d.done ? d.oppScore : null, ms: d.done ? 31000 : null }, result: d.result, prize: d.stake ? 2 * d.stake - 1 : 0, expires_at: Date.now() + 20 * 3600000 }); const best = {}; const keyed = new Set(); const earnedTx = () => tx.filter((x) => x.amount > 0 && (x.reason === 'test' || x.reason === 'xatolar')).reduce((s, x) => s + x.amount, 0); const mist = new Set(); const hist = []; const tx = []; let dinor = 120, tests = 0, sc = 0, tot = 0; const delay = (v) => new Promise((r) => setTimeout(() => r(v), 80));
-  let demoUnlocked = false, certBest = null, certQs = []; const demoCert = new Set(['uz-tarix']); const certHist = [];
+  const demoVideos = [{ id: 1, title: 'Amir Temur davri: kirish', url: 'https://youtu.be/dQw4w9WgXcQ', embed: null, seen: false }]; let demoUnlocked = false, certBest = null, certQs = []; const demoCert = new Set(['uz-tarix']); const certHist = [];
   const demoUsers = [{ id: 1, name: 'Dilnoza Rahimova', username: 'dilnoza.rahimova', role: 'student', grade: 7, active: 1, last_active: '2026-12-24', has_password: 1 }, { id: 2, name: 'Jasur Toshmatov', username: 'jasur.toshmatov', role: 'student', grade: 7, active: 0, last_active: null, has_password: 1 }, { id: 3, name: 'Malika Ustoz', username: 'malika', role: 'teacher', grade: null, active: 1, last_active: '2026-12-25', has_password: 1 }];
   const rpw = () => Math.random().toString(36).slice(2, 10).replace(/[01lio]/g, 'x');
   const slug = (n) => n.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).join('.') || 'user';
@@ -45,11 +45,18 @@
     topics: (slug) => {
       let prevOk = true;
       return delay((topics[slug] || []).map(([id, title]) => {
-        const t = { id, title, best: best[id] ?? null, unlocked: prevOk || keyed.has(id), keyed: keyed.has(id), hasQuestions: !!Q[id] };
+        const t = { id, title, best: best[id] ?? null, unlocked: prevOk || keyed.has(id), keyed: keyed.has(id), hasQuestions: !!Q[id], qcount: (Q[id] || []).length, minutes: 10, cover: null };
         prevOk = (best[id] ?? 0) >= 70; return t;
       }));
     },
     questions: (id) => delay((Q[Number(id)] || []).map((q, i) => ({ id: id * 100 + i, text: q[0], options: q[1] }))),
+    questionsMeta: (id) => delay({ minutes: 10, questions: (Q[Number(id)] || []).map((q, i) => ({ id: id * 100 + i, text: q[0], options: q[1] })) }),
+    subjectVideos: () => delay(demoVideos.slice()),
+    videoSeen: (id) => { const v = demoVideos.find((x) => x.id === id); if (v) v.seen = true; return delay({ ok: true }); },
+    subjectHistory: () => delay({ attempts: hist.slice(0, 30).map((h) => ({ topic: h.title, score: h.score, total: h.total, created_at: h.created_at })), mistakes: { total: mist.size, due: mist.size } }),
+    teacherTopicUpdate: () => delay({ ok: true }), teacherTopicDelete: () => delay({ ok: true }),
+    teacherVideoAdd: (d) => { const v = { id: 50 + demoVideos.length, title: d.title, url: d.url, embed: null, seen: false }; demoVideos.push(v); return delay(v); },
+    teacherVideoDelete: (id) => { const i = demoVideos.findIndex((x) => x.id === id); if (i >= 0) demoVideos.splice(i, 1); return delay({ ok: true }); },
     teacherOverview: () => delay({ students: 28, active7: 24, accuracy: 74, weak: [{ id: 3, title: 'Amir Temur davri', pct: 41, attempts: 12 }, { id: 2, title: "Ilk o'rta asrlar", pct: 58, attempts: 9 }],
       attention: [{ id: 5, name: 'Bobur Karimov', reason: 'low', pct: 38 }, { id: 6, name: 'Nilufar Rahimova', reason: 'inactive', last_active: null }] }),
     teacherTopics: () => delay(Object.entries(topics).flatMap(([slug, list]) => list.map(([id, title]) => ({ id, title, subject_slug: slug, subject: subjects.find((s) => s.slug === slug).title, questions: (Q[id] || []).length })))

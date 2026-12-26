@@ -16,6 +16,7 @@ Kod `main` ga tushsa: Worker Cloudflare Builds orqali, sayt Netlify orqali o'zi 
 | Nomi | Nima uchun | Majburiy |
 |---|---|---|
 | `ADMIN_PASSWORD` | birinchi admin paroli (login: `admin`) | ha |
+| `ADMIN_PANEL_PASSWORD` | Boshqaruv (admin) bo'limini ochadigan alohida parol | ha |
 | `GEMINI_API_KEY` | AI ustoz (matn) | AI ustoz uchun |
 | `ELEVENLABS_API_KEY` | ovozli rejim | ixtiyoriy |
 
@@ -45,3 +46,12 @@ Telegram orqali kirish kodi saqlangan, lekin o'chirilgan (`TG_LOGIN=1` bilan yoq
 
 ## Testlar
 `cd backend && npm test` (29 ta), `cd web && npm test` (6 ta).
+
+
+## Fan ichidagi bo'limlar (v2.1)
+
+Har bir fan ichida 4 bo'lim: **Topshiriqlar** (muqovali kartalar, savol soni va daqiqa), **Videodarslar** (YouTube, ko'rilganini belgilash), **Tarix** (urinishlar, xatolar) va **Universitet** (vaqtli sinov; fanda "Universitet" belgisi yoqilgan bo'lsa).
+- Ustoz: Ustoz paneli → *Mavzu sozlamalari* (muqova rasmi, vaqt, mavzuni o'chirish) va *Videodarslar*.
+- Admin: Boshqaruv → Fanlar → "Sertifikat" / "Universitet" belgilari.
+- Til: yuqori paneldagi UZ / RU / EN. O'quvchi ekranlari tarjima qilinadi; ustoz va admin panellari hozircha o'zbekcha.
+- Baza migratsiyasi: `backend/migrations_008_sections.sql`.

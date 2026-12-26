@@ -1,5 +1,5 @@
 (function () {
-  const $app = document.getElementById('app'), $nav = document.getElementById('nav');
+  const $app = document.getElementById('app'), $nav = document.getElementById('nav'), $top = document.getElementById('top');
   const A = window.Api;
   const ICON = { 'uz-tarix': '🏛️', 'jahon-tarix': '🌍', sivilizatsiya: '🔺', 'ona-tili': '📖', matematika: '📐', fizika: '⚛️', biologiya: '🌱', 'ingliz-tili': '💬', geografiya: '📍', kimyo: '⚗️' };
 
@@ -54,10 +54,10 @@
   // Umumiy test dvigateli: savollarni birma-bir ko'rsatadi, javoblarni yig'ib serverga yuboradi.
   // To'g'ri javob test davomida ko'rsatilmaydi (server yakunda tekshiradi).
   function runQuiz(qs, submit, exitHref, after, opts) {
-    const answers = []; let i = 0, timer = null, done = false;
+    const answers = []; let i = 0, timer = null, done = false; $top.hidden = true;
     const tm = h('b', { class: 'mu', 'aria-hidden': 'true' });
     const finish = async () => {
-      if (done) return; done = true; clearInterval(timer); loading();
+      if (done) return; done = true; clearInterval(timer); renderTop(); loading();
       try { const r = await submit(answers); if (after) return after(r); last = { ...r, kind: exitHref === '#/results' ? 'mistakes' : 'test' }; route('#/result'); } catch (err) { fail(); }
     };
     if (opts && opts.limitMs) {
@@ -85,13 +85,14 @@
     render();
   }
 
-  function certResult(r) {
+  function certResult(r, base) {
+    base = typeof base === 'string' ? base : '#/cert';
     setNav('home');
     const band = r.pct >= 90 ? "A'lo daraja" : r.pct >= 75 ? 'Yaxshi' : r.pct >= 55 ? 'Qoniqarli' : "Ko'proq tayyorlanish kerak";
-    show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: '#/cert', 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Sinov natijasi')),
+    show(h('div', { class: 'row', style: 'justify-content:flex-start' }, h('a', { class: 'pill', href: base, 'aria-label': 'Orqaga' }, '←'), h('h1', null, 'Sinov natijasi')),
       h('div', { class: 'hero', style: 'align-items:center;text-align:center' }, h('span', { style: 'font-size:48px;font-weight:700' }, r.pct + '%'), h('span', null, `${r.score} / ${r.total} to'g'ri`), h('b', null, band)),
       r.late ? h('div', { class: 'note' }, 'Vaqt tugagan edi: natija baribir hisoblandi.') : null,
-      h('div', { class: 'row', style: 'gap:8px' }, h('a', { class: 'btn', style: 'flex:1', href: '#/cert' }, 'Yana urinish'), h('a', { class: 'btn ghost', style: 'flex:1', href: '#/mistakes' }, 'Xatolar daftari')),
+      h('div', { class: 'row', style: 'gap:8px' }, h('a', { class: 'btn', style: 'flex:1', href: base }, 'Yana urinish'), h('a', { class: 'btn ghost', style: 'flex:1', href: '#/mistakes' }, 'Xatolar daftari')),
       h('h2', null, 'Savollar tahlili'),
       r.review.map((x, n) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:6px;margin-bottom:8px;' + (x.ok ? '' : 'border-color:var(--bad)') },
         h('b', null, `${n + 1}. ${x.text}`),
@@ -107,9 +108,10 @@
       const first = subjects.find((s) => s.active);
       show(
         h('div', { class: 'row' }, h('div', null, h('div', { class: 'mu' }, 'Assalomu alaykum,'), h('h1', null, me.name)),
-          h('div', { class: 'row', style: 'gap:8px' }, themeBtn(), h('a', { class: 'pill', href: '#/profile', 'aria-label': 'Profil' }, '👤'), h('a', { class: 'pill', href: '#/wallet', 'aria-label': 'Hamyon, balans ' + me.dinor }, '🪙 ' + me.dinor))),
+          h('div', { class: 'row', style: 'gap:8px' }, h('a', { class: 'pill', href: '#/profile', 'aria-label': 'Profil' }, '👤'), h('a', { class: 'pill', href: '#/wallet', 'aria-label': 'Hamyon, balans ' + me.dinor }, '🪙 ' + me.dinor))),
         A.demo && h('div', { class: 'note' }, 'Demo rejim: ma\'lumotlar namunaviy.'),
         h('a', { class: 'card', href: '#/cert' }, h('span', { class: 'ico' }, '🎓'), h('span', { class: 'grow' }, h('b', null, 'Milliy sertifikatga tayyorlov'), h('div', { class: 'mu' }, 'Vaqtli sinov imtihoni, xatolar tahlili'))),
+        h('a', { class: 'card', href: '#/uni' }, h('span', { class: 'ico' }, '🏛️'), h('span', { class: 'grow' }, h('b', null, 'Universitetga tayyorlov'), h('div', { class: 'mu' }, 'Vaqtli sinov, abituriyentlar uchun'))),
         isTeacher() ? null : h('a', { class: 'card', href: '#/duels' }, h('span', { class: 'ico' }, '⚔️'), h('span', { class: 'grow' }, h('b', null, 'Bellashuv'), h('div', { class: 'mu' }, 'Do\'st bilan bilim poygasi, stavka bilan'))),
         h('section', { class: 'hero' }, h('span', { class: 'mu', style: 'color:#fff;opacity:.8' }, 'BUGUNGI REJA'),
           h('p', { style: 'margin:0;font-size:18px;font-weight:600' }, first ? `${first.title}: yangi mavzuni boshlang` : 'Fan tanlang'),
@@ -355,8 +357,9 @@
       setNav('teacher'); loading();
       const o = await A.teacherOverview();
       const stat = (v, l) => h('div', { class: 'card', style: 'flex-direction:column;align-items:flex-start;gap:2px;padding:12px' }, h('b', { style: 'font-size:20px' }, v), h('span', { class: 'mu' }, l));
-      show(h('div', { class: 'row' }, h('h1', null, 'Ustoz paneli'), themeBtn()),
+      show(h('div', { class: 'row' }, h('h1', null, 'Ustoz paneli')),
         h('div', { class: 'grid', style: 'grid-template-columns:repeat(3,1fr)' }, stat(o.students, "O'quvchi"), stat(`${o.active7}/${o.students}`, 'Haftada faol'), stat(o.accuracy == null ? '—' : o.accuracy + '%', "O'rtacha natija")),
+        h('a', { class: 'card', href: '#/topicset' }, h('span', { class: 'ico' }, '🖼️'), h('span', { class: 'grow' }, h('b', null, 'Mavzu sozlamalari'), h('div', { class: 'mu' }, 'Muqova rasmi, vaqt, videodarslar'))),
         h('a', { class: 'card', href: '#/import' }, h('span', { class: 'ico' }, '📥'), h('span', { class: 'grow' }, h('b', null, 'Excel dan savol yuklash'), h('div', { class: 'mu' }, '.xlsx, CSV yoki nusxalab qo\'yish'))),
         h('a', { class: 'card', href: '#/questions' }, h('span', { class: 'ico' }, '📝'), h('span', { class: 'grow' }, h('b', null, 'Savollar'), h('div', { class: 'mu' }, "Ko'rish va o'chirish"))),
         o.weak.length ? h('section', null, h('h2', null, 'Zaif mavzular'), o.weak.map((w) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;margin-bottom:8px' }, h('div', { class: 'row' }, h('span', null, w.title), h('b', null, w.pct + '%')), bar(w.pct)))) : null,
@@ -484,6 +487,7 @@
         catch (x) { err.textContent = errText(x); btn.disabled = false; p.value = ''; p.focus(); }
       } }, field('Login', u), field('Parol', p), err, btn);
       show(h('div', { class: 'login screen-inner', style: 'display:flex;flex-direction:column' },
+        h('div', { class: 'lgb' }, [['uz', "O'zbekcha"], ['ru', 'Русский'], ['en', 'English']].map(([k, l]) => h('button', { type: 'button', 'data-notr': '', class: window.I18N.lang === k ? 'on' : '', onclick: () => changeLang(k) }, l))),
         h('div', { class: 'logo', 'aria-hidden': 'true' }, 'T'),
         h('div', null, h('h1', { class: 'brand' }, 'Tarixchi'), h('p', { class: 'tagline' }, 'Testlar, AI ustoz va bilim poygasi')),
         h('div', { class: 'glass' }, form),
@@ -545,7 +549,7 @@
         list.map((s) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px' + (s.active ? '' : ';opacity:.7') },
           h('div', { class: 'row' }, h('span', { class: 'ico' }, s.icon || '📚'), h('span', { class: 'grow' }, h('b', null, s.title), h('div', { class: 'mu' }, `${s.topics} mavzu · ${s.questions} savol`)),
             h('button', { class: 'pill', 'aria-label': "Nomini o'zgartirish", onclick: () => { const t = prompt('Fan nomi:', s.title); if (t === null) return; const i2 = prompt('Belgi (emoji):', s.icon || '📚'); act(() => A.adminSubjectUpdate(s.id, { title: t.trim() || s.title, icon: (i2 || '').trim() || s.icon || '📚' })); } }, '✏️')),
-          h('div', { class: 'row', style: 'justify-content:flex-start;gap:16px' }, toggle('Faol', s.active, (v) => A.adminSubjectUpdate(s.id, { active: v })), toggle('🎓 Sertifikat', s.cert, (v) => A.adminSubjectUpdate(s.id, { cert: v }))))));
+          h('div', { class: 'row', style: 'justify-content:flex-start;gap:16px' }, toggle('Faol', s.active, (v) => A.adminSubjectUpdate(s.id, { active: v })), toggle('🎓 Sertifikat', s.cert, (v) => A.adminSubjectUpdate(s.id, { cert: v })), toggle('🏛️ Universitet', s.uni, (v) => A.adminSubjectUpdate(s.id, { uni: v }))))));
     },
     async cert() {
       setNav('home'); loading();
@@ -643,10 +647,22 @@
     const body = [h('span', { class: 'ico' }, s.icon || ICON[s.slug] || '📚'), h('b', null, s.title), s.active ? null : h('span', { class: 'mu' }, 'Tez orada')];
     return s.active ? h('a', { class: 'card', href: `#/subject/${s.slug}` }, body) : h('div', { class: 'card locked', 'aria-disabled': 'true' }, body);
   }
+  function changeLang(l) { if (window.I18N.set(l)) { renderTop(); route(); } }
+  function renderTop(hide) {
+    $top.hidden = !!hide; document.body.classList.toggle('notop', !!hide);
+    if (hide) return;
+    const L = window.I18N.lang;
+    $top.replaceChildren(h('a', { class: 'tbrand', href: '#/', 'data-notr': '' }, 'Tarixchi'),
+      h('div', { class: 'row', style: 'gap:8px' },
+        h('div', { class: 'lg', role: 'group', 'aria-label': 'Til' }, ['uz', 'ru', 'en'].map((k) => h('button', { type: 'button', 'data-notr': '', class: k === L ? 'on' : '', 'aria-pressed': String(k === L), onclick: () => changeLang(k) }, k.toUpperCase()))),
+        themeBtn()));
+  }
+  Object.assign(screens, window.TarixExt ? window.TarixExt({ h, show, loading, setNav, A, errText, runQuiz, route: (x) => route(x), isTeacher, certResult, KEY_PRICE, fail, bar }) : {});
   async function route(force) {
     if (typeof force === 'string') { if (location.hash !== force) { location.hash = force; return; } }
     const parts = (location.hash.replace(/^#\/?/, '') || '').split('/');
     document.documentElement.setAttribute('data-theme', parts[0] === 'login' ? 'dark' : (A.store.get('theme') || 'dark'));
+    renderTop(parts[0] === 'login');
     if (!A.demo && !A.store.get('token') && parts[0] !== 'login') { location.hash = '#/login'; return; }
     if (!me && parts[0] !== 'login') { try { me = await A.me(); } catch (e) { if (e.message === 'unauthorized') return; } }
     const fn = screens[parts[0] || 'home'];
