@@ -33,15 +33,45 @@ window.TarixLib = function (c) {
   const SUBJECTS = ['Ona tili', 'Adabiyot', 'Matematika', 'Algebra', 'Geometriya', 'Fizika', 'Kimyo', 'Biologiya', 'Geografiya', "O'zbekiston tarixi", 'Jahon tarixi', 'Ingliz tili', 'Rus tili', 'Informatika', 'Huquq'];
   const tile = (href, icon, title, sub, notr) => h('a', { class: 'card', href }, h('span', { class: 'ico' }, icon), h('b', { 'data-notr': notr ? '' : false }, title), h('span', { class: 'mu' }, sub));
   const count = (list) => `${list.reduce((n, s) => n + s.books, 0)} ta kitob`;
-  // Kitob fayli uchun "O'qish" va "Yuklab olish" tugmalari
-  const actions = (bookId, f) => {
-    const url = A.fileUrl(f.url), pdf = f.mime === 'application/pdf';
-    return h('div', { class: 'row', style: 'gap:8px' },
-      pdf ? h('a', { class: 'btn', style: 'flex:1', href: `#/read/${bookId}-${f.id}` }, "O'qish") : null,
-      h('a', { class: 'btn gold', style: 'flex:1', href: url + (url.startsWith('blob:') ? '' : '&dl=1'), download: f.title + (pdf ? '.pdf' : '.epub'), target: '_blank', rel: 'noopener' }, '⬇ Yuklab olish'));
+  const O = window.Offline;
+  const isPdf = (f) => f.mime === 'application/pdf';
+  const mb = (n) => (n / 1048576).toFixed(1) + ' MB';
+  // Kitob fayli uchun "O'qish" va "Yuklab olish" (ilova ichiga saqlash) tugmalari
+  const keeper = (book, f) => {
+    const box = h('div', { style: 'flex:1;display:flex' });
+    const meta = { id: f.id, bookId: book.id, bookTitle: book.title, author: book.author || '', section: book.section, title: f.title, mime: f.mime, size: f.size };
+    async function paint() {
+      if (await O.get(f.id)) {
+        box.replaceChildren(h('button', { class: 'pill', type: 'button', style: 'flex:1;color:var(--tx)', onclick: async () => {
+          if (!confirm("Telefondagi nusxa o'chirilsinmi?")) return;
+          await O.remove(f.id); paint();
+        } }, '✓ Saqlangan'));
+        return;
+      }
+      box.replaceChildren(h('button', { class: 'btn gold', type: 'button', style: 'flex:1', onclick: async (e) => {
+        const btn = e.target; btn.disabled = true; btn.textContent = '0%';
+        try { await O.save(meta, A.fileUrl(f.url), (p) => { btn.textContent = p + '%'; }); await paint(); }
+        catch (x) { alert(errText(x)); await paint(); }
+      } }, '⬇ Yuklab olish'));
+    }
+    paint();
+    return box;
   };
-  const fileCard = (bookId, f) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px;margin-bottom:8px' },
-    h('div', null, h('b', { 'data-notr': '' }, f.title), h('div', { class: 'mu', 'data-notr': '' }, (f.size / 1048576).toFixed(1) + ' MB')), actions(bookId, f));
+  const actions = (book, f) => h('div', { class: 'row', style: 'gap:8px' },
+    isPdf(f) ? h('a', { class: 'btn', style: 'flex:1', href: `#/read/${book.id}-${f.id}` }, "O'qish") : null,
+    keeper(book, f));
+  const fileCard = (book, f) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px;margin-bottom:8px' },
+    h('div', null, h('b', { 'data-notr': '' }, f.title), h('div', { class: 'mu', 'data-notr': '' }, mb(f.size))), actions(book, f));
+
+  // Saqlangan audio qismlar internet o'rniga telefondan o'ynaladi
+  let urls = [];
+  window.addEventListener('hashchange', () => { urls.forEach((u) => URL.revokeObjectURL(u)); urls = []; });
+  const local = (files) => Promise.all(files.map(async (f) => {
+    const blob = await O.blob(f.id);
+    if (!blob) return f;
+    const src = URL.createObjectURL(blob); urls.push(src);
+    return { ...f, src };
+  }));
 
   const S = {};
   S.grade = async (g) => {
@@ -63,9 +93,10 @@ window.TarixLib = function (c) {
   S.read = async (ids) => {
     shut(); setNav(null); loading();
     const [bookId, fileId] = String(ids || '').split('-').map(Number);
-    const r = await A.book(bookId), file = r && r.files.find((f) => f.id === fileId);
+    const saved = await O.blob(fileId);
+    const r = saved ? null : await A.book(bookId), file = saved ? await O.get(fileId) : r && r.files.find((f) => f.id === fileId);
     if (!file) return fail();
-    const url = A.fileUrl(file.url), key = 'pdf:' + file.id;
+    const url = saved ? null : A.fileUrl(file.url), key = 'pdf:' + file.id;
     const status = h('p', { class: 'mu', role: 'status' }, 'Kitob ochilmoqda…');
     const pages = h('div', { style: 'overflow-x:auto' });
     const num = h('input', { class: 'opt', type: 'number', min: '1', inputmode: 'numeric', 'aria-label': 'Bet', style: 'width:80px;min-height:42px;text-align:center;margin:0' });
@@ -74,8 +105,7 @@ window.TarixLib = function (c) {
     let zoom = 1, doc = null, task = null, watcher = null, dead = false, current = 1, holders = [];
     const bar = h('div', { class: 'row', style: 'position:sticky;top:calc(env(safe-area-inset-top) + 56px);z-index:5;gap:8px;padding:8px 0;background:var(--bg)' },
       h('div', { class: 'row', style: 'gap:6px' }, num, total), h('div', { class: 'row', style: 'gap:6px' }, tool('−', 'Kichraytirish', () => resize(-0.5)), tool('+', 'Kattalashtirish', () => resize(0.5))));
-    show(row(back('#/book/' + bookId), h('h1', { 'data-notr': '', style: 'font-size:18px' }, file.title)), bar, status, pages,
-      h('a', { class: 'mu', href: url, target: '_blank', rel: 'noopener' }, 'Brauzerda ochish'));
+    show(row(back(saved && !navigator.onLine ? '#/saved' : '#/book/' + bookId), h('h1', { 'data-notr': '', style: 'font-size:18px' }, file.title)), bar, status, pages);
     closeReader = () => { dead = true; if (watcher) watcher.disconnect(); if (task) task.destroy(); };
     const free = (el) => { el.drawn = null; el.replaceChildren(); };
     async function draw(el) {
@@ -117,7 +147,8 @@ window.TarixLib = function (c) {
     try {
       const m = await pdfjs();
       if (dead) return;
-      task = m.getDocument({ url, rangeChunkSize: 262144, disableAutoFetch: true, disableStream: true, standardFontDataUrl: 'vendor/pdfjs/standard_fonts/', isEvalSupported: false });
+      const source = saved ? { data: await saved.arrayBuffer() } : { url };
+      task = m.getDocument({ ...source, rangeChunkSize: 262144, disableAutoFetch: true, disableStream: true, standardFontDataUrl: 'vendor/pdfjs/standard_fonts/', isEvalSupported: false });
       doc = await task.promise;
       const first = (await doc.getPage(1)).getViewport({ scale: 1 });
       if (dead) return;
@@ -127,10 +158,10 @@ window.TarixLib = function (c) {
       });
       pages.replaceChildren(...holders); status.remove();
       total.textContent = '/ ' + doc.numPages; num.max = doc.numPages;
-      const saved = Math.min(doc.numPages, Number(A.store.get(key)) || 1);
-      current = saved; num.value = saved;
+      const at = Math.min(doc.numPages, Number(A.store.get(key)) || 1);
+      current = at; num.value = at;
       num.addEventListener('change', () => { const n = Math.min(doc.numPages, Math.max(1, Number(num.value) || 1)); num.value = n; go(n); });
-      observe(); if (saved > 1) go(saved);
+      observe(); if (at > 1) go(at);
       window.addEventListener('scroll', track, { passive: true });
     } catch (e) { if (!dead) status.textContent = "Kitobni ochib bo'lmadi. Sahifani yangilab ko'ring."; }
   };
@@ -139,6 +170,7 @@ window.TarixLib = function (c) {
     const lib = await A.library();
     if (!SEC[section]) {
       return show(row(back('#/'), h('h1', null, 'Kutubxona')),
+        link('#/saved', '📥', 'Yuklab olinganlar', 'Internetsiz ishlaydi'),
         Object.entries(SEC).map(([k, [icon, title]]) => link('#/library/' + k, icon, title, `${lib.shelves.filter((s) => s.section === k).reduce((n, s) => n + s.books, 0)} ta kitob`)));
     }
     const list = lib.shelves.filter((s) => s.section === section);
@@ -155,6 +187,28 @@ window.TarixLib = function (c) {
       }) : null);
   };
 
+  S.saved = async () => {
+    stop(); setNav('home'); loading();
+    const list = (await O.list()).sort((a, b) => a.bookTitle.localeCompare(b.bookTitle, 'uz') || a.title.localeCompare(b.title, 'uz', { numeric: true }));
+    const books = [...new Set(list.map((f) => f.bookId))].map((id) => list.filter((f) => f.bookId === id));
+    const del = (f) => remove("Telefondagi nusxa o'chirilsinmi?", async () => { await O.remove(f.id); await S.saved(); }, '🗑 ' + mb(f.size));
+    show(row(back('#/library'), h('h1', null, 'Yuklab olinganlar')),
+      navigator.onLine ? null : h('div', { class: 'note', style: 'margin-bottom:8px' }, "Internet yo'q. Saqlangan kitoblar ishlayveradi."),
+      books.length ? null : h('p', { class: 'mu' }, 'Hali hech narsa yuklab olinmagan.'),
+      books.map((files) => h('section', null, h('h2', { 'data-notr': '' }, files[0].bookTitle),
+        files[0].section === 'audio' ? [h('a', { class: 'btn', style: 'display:block;margin-bottom:8px', href: '#/listen/' + files[0].bookId }, 'Tinglash'), files.map(del)]
+          : files.map((f) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px;margin-bottom:8px' },
+            h('b', { 'data-notr': '' }, f.title),
+            h('div', { class: 'row', style: 'gap:8px' }, isPdf(f) ? h('a', { class: 'btn', style: 'flex:1', href: `#/read/${f.bookId}-${f.id}` }, "O'qish") : null, del(f)))))));
+  };
+  S.listen = async (id) => {
+    stop(); setNav('home'); loading();
+    const mine = (await O.list()).filter((f) => f.bookId === Number(id)).sort((a, b) => a.title.localeCompare(b.title, 'uz', { numeric: true }));
+    if (!mine.length) return S.saved();
+    const book = { id: Number(id), title: mine[0].bookTitle, author: mine[0].author };
+    show(row(back('#/saved'), h('h1', { 'data-notr': '' }, book.title)), player(book, await local(mine)));
+  };
+
   S.shelf = async (id) => {
     setNav('home'); loading();
     const r = await A.shelf(id), err = msg(), textbook = r.shelf.section === 'textbook';
@@ -165,7 +219,7 @@ window.TarixLib = function (c) {
       textbook ? h('p', { class: 'mu', style: 'margin-top:-6px' }, `${r.shelf.grade}-sinf`) : null,
       r.books.length ? null : h('p', { class: 'mu' }, "Bu javonda hali kitob yo'q."),
       textbook ? r.books.map((b, n) => h('section', null, h('h2', { 'data-notr': '' }, b.title),
-        full[n].files.length ? full[n].files.map((f) => fileCard(b.id, f)) : h('p', { class: 'mu' }, 'Fayl hali yuklanmagan.'),
+        full[n].files.length ? full[n].files.map((f) => fileCard(full[n].book, f)) : h('p', { class: 'mu' }, 'Fayl hali yuklanmagan.'),
         isTeacher() ? h('a', { class: 'mu', href: '#/book/' + b.id }, '✏️ Fayllarni boshqarish') : null))
         : r.books.map((b) => link('#/book/' + b.id, SEC[r.shelf.section][0], raw(b.title), b.author)),
       isTeacher() ? [form('Yangi kitob', err, [input('title', 'Kitob nomi', { required: true }), input('author', 'Muallif (ixtiyoriy)')], "Kitob qo'shish", async (f) => {
@@ -188,7 +242,7 @@ window.TarixLib = function (c) {
     const parts = files.map((f, n) => h('button', { class: 'opt', type: 'button', 'data-notr': '', style: 'display:block;width:100%;margin-bottom:8px;text-align:left', onclick: () => { load(n); start(); } }, f.title));
     const start = () => el.play().catch(() => { err.textContent = "Audioni ijro etib bo'lmadi. Sahifani yangilab ko'ring."; });
     function load(n) {
-      i = n; err.textContent = ''; el.src = A.fileUrl(files[n].url); el.playbackRate = speed; name.textContent = files[n].title; seek.value = 0; now.textContent = dur.textContent = '0:00';
+      i = n; err.textContent = ''; el.src = files[n].src || A.fileUrl(files[n].url); el.playbackRate = speed; name.textContent = files[n].title; seek.value = 0; now.textContent = dur.textContent = '0:00';
       parts.forEach((p, k) => { p.setAttribute('aria-current', k === n ? 'true' : 'false'); p.style.borderColor = k === n ? 'var(--gold)' : ''; });
       if ('mediaSession' in navigator && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: files[n].title, artist: book.author || '', album: book.title });
     }
@@ -217,8 +271,8 @@ window.TarixLib = function (c) {
     show(row(back('#/shelf/' + book.shelf_id), h('h1', { 'data-notr': '' }, book.title)),
       book.author ? h('p', { class: 'mu', 'data-notr': '' }, book.author) : null,
       files.length ? null : h('p', { class: 'mu' }, 'Fayl hali yuklanmagan.'),
-      isAudio ? (files.length ? player(book, files) : null)
-        : files.map((f) => fileCard(book.id, f)),
+      isAudio ? (files.length ? [player(book, await local(files)), h('h2', null, 'Internetsiz tinglash'), files.map((f) => fileCard(book, f))] : null)
+        : files.map((f) => fileCard(book, f)),
       isTeacher() ? [
         r.storage ? form('Fayl yuklash', err, [h('div', { class: 'mu' }, isAudio ? 'MP3, M4A yoki OGG. Har bir fayl 95 MB gacha.' : 'PDF yoki EPUB. Har bir fayl 95 MB gacha.'), pick, progress], 'Yuklash', async () => {
           const chosen = [...pick.files].sort((a, b) => a.name.localeCompare(b.name, 'uz', { numeric: true }));

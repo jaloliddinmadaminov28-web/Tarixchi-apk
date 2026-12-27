@@ -12,7 +12,7 @@
       else if (k === 'style') el.style.cssText = v;
       else el.setAttribute(k, v === true ? '' : v);
     }
-    for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+    for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
     return el;
   }
   // Parol maydoni + "ko'zcha": bosilsa yozilgan belgilar ochiq ko'rinadi, forma yuborilganda yana yashiriladi.
@@ -42,7 +42,7 @@
     locked: "Admin paneli qulflangan. Qayta oching.", bad_panel_password: "Admin paneli paroli noto'g'ri.", not_configured: "Admin paneli paroli hali o'rnatilmagan (Cloudflare: ADMIN_PANEL_PASSWORD).", already_done: 'Bu imtihon allaqachon topshirilgan.',
     bad_credentials: "Login yoki parol noto'g'ri.", too_many: "Juda ko'p urinish. 15 daqiqadan keyin qayta urining.", disabled: "Hisobingiz bloklangan. Administratorga murojaat qiling.",
     wrong_password: "Joriy parol noto'g'ri.", weak_password: "Parol kamida 6 belgi bo'lsin.", username_taken: 'Bu login band.', bad_username: "Login: 3–24 belgi, faqat kichik lotin harf, raqam, nuqta, chiziq.", cannot_change_self: "O'zingizning rolingiz yoki holatingizni o'zgartira olmaysiz.",
-    bad_amount: "Miqdor 1 dan 1000 gacha butun son bo'lishi kerak", already_unlocked: 'Bu mavzu allaqachon ochiq', storage_unavailable: 'Fayl ombori hali ulanmagan.', bad_type: "Bu turdagi fayl mos kelmaydi.", too_large: 'Fayl juda katta (95 MB gacha).', storage_full: "Ombor to'ldi: bepul joy tugadi.", network: 'Internet uzildi. Qayta urinib ko\'ring.', locked: 'Mavzu qulflangan' };
+    bad_amount: "Miqdor 1 dan 1000 gacha butun son bo'lishi kerak", already_unlocked: 'Bu mavzu allaqachon ochiq', storage_unavailable: 'Fayl ombori hali ulanmagan.', bad_type: "Bu turdagi fayl mos kelmaydi.", too_large: 'Fayl juda katta (95 MB gacha).', storage_full: "Ombor to'ldi: bepul joy tugadi.", no_space: "Telefonda joy yetmadi.", network: 'Internet uzildi. Qayta urinib ko\'ring.', locked: 'Mavzu qulflangan' };
   const errText = (e) => ERR[e.message] || 'Xatolik yuz berdi. Qayta urinib ko\'ring.';
   const reasonText = (r) => r === 'test' ? 'Test uchun' : r === 'xatolar' ? 'Xatolar ustida ishlash' : r === 'passkey' ? 'Pass Key' : r === 'fee' ? 'Komissiya'
     : r.startsWith('send:') ? 'Yuborildi: ' + r.slice(5) : r.startsWith('recv:') ? 'Qabul qilindi: ' + r.slice(5) : r;
@@ -77,12 +77,21 @@
 
   // Umumiy test dvigateli: savollarni birma-bir ko'rsatadi, javoblarni yig'ib serverga yuboradi.
   // To'g'ri javob test davomida ko'rsatilmaydi (server yakunda tekshiradi).
+  // Internet yo'q paytda topshirilgan javoblar navbatga tushdi
+  const savedLater = (back) => { setNav('home'); show(h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px' },
+    h('b', null, '📥 Javoblaringiz saqlandi'), h('div', { class: 'mu' }, "Internet qaytgach avtomatik yuboriladi va tekshiriladi."), h('a', { class: 'btn', href: back || '#/' }, 'Davom etish'))); };
+  window.addEventListener('tarix:sync', (e) => {
+    const { sent, rejected } = e.detail;
+    const note = h('div', { class: 'note', role: 'status', style: 'position:fixed;left:16px;right:16px;bottom:90px;z-index:20' },
+      sent ? h('div', null, '✅ Saqlangan javoblar yuborildi') : null, rejected ? h('div', null, "⚠️ Ayrim javoblar qabul qilinmadi") : null);
+    document.body.append(note); setTimeout(() => note.remove(), 6000);
+  });
   function runQuiz(qs, submit, exitHref, after, opts) {
     const answers = []; let i = 0, timer = null, done = false; $top.hidden = true;
     const tm = h('b', { class: 'mu', 'aria-hidden': 'true' });
     const finish = async () => {
       if (done) return; done = true; clearInterval(timer); renderTop(); loading();
-      try { const r = await submit(answers); if (after) return after(r); last = { ...r, kind: exitHref === '#/results' ? 'mistakes' : 'test' }; route('#/result'); } catch (err) { fail(); }
+      try { const r = await submit(answers); if (after) return after(r); last = { ...r, kind: exitHref === '#/results' ? 'mistakes' : 'test' }; route('#/result'); } catch (err) { if (err.message === 'queued') savedLater(exitHref); else fail(); }
     };
     if (opts && opts.limitMs) {
       const end = Date.now() + opts.limitMs;
@@ -127,23 +136,34 @@
 
   const screens = {
     async home() {
-      setNav('home'); loading();
-      const [m, subjects] = await Promise.all([A.me(), A.subjects()]); me = m; setNav('home');
-      const first = subjects.find((s) => s.active);
-      show(
-        h('div', { class: 'row' }, h('div', null, h('div', { class: 'mu' }, 'Assalomu alaykum,'), h('h1', null, me.name)),
-          h('div', { class: 'row', style: 'gap:8px' }, h('a', { class: 'pill', href: '#/profile', 'aria-label': 'Profil' }, '👤'), h('a', { class: 'pill', href: '#/wallet', 'aria-label': 'Hamyon, balans ' + me.dinor }, '🪙 ' + me.dinor))),
-        A.demo && h('div', { class: 'note' }, 'Demo rejim: ma\'lumotlar namunaviy.'),
-        h('a', { class: 'card', href: '#/library' }, h('span', { class: 'ico' }, '📚'), h('span', { class: 'grow' }, h('b', null, 'Kutubxona'), h('div', { class: 'mu' }, 'Darsliklar, badiiy adabiyot, audiokitoblar'))),
-        h('a', { class: 'card', href: '#/cert' }, h('span', { class: 'ico' }, '🎓'), h('span', { class: 'grow' }, h('b', null, 'Milliy sertifikatga tayyorlov'), h('div', { class: 'mu' }, 'Vaqtli sinov imtihoni, xatolar tahlili'))),
-        h('a', { class: 'card', href: '#/uni' }, h('span', { class: 'ico' }, '🏛️'), h('span', { class: 'grow' }, h('b', null, 'Universitetga tayyorlov'), h('div', { class: 'mu' }, 'Vaqtli sinov, abituriyentlar uchun'))),
-        isTeacher() ? null : h('a', { class: 'card', href: '#/duels' }, h('span', { class: 'ico' }, '⚔️'), h('span', { class: 'grow' }, h('b', null, 'Bellashuv'), h('div', { class: 'mu' }, 'Do\'st bilan bilim poygasi, stavka bilan'))),
-        h('section', { class: 'hero' }, h('span', { class: 'mu', style: 'color:#fff;opacity:.8' }, 'BUGUNGI REJA'),
-          h('p', { style: 'margin:0;font-size:18px;font-weight:600' }, first ? `${first.title}: yangi mavzuni boshlang` : 'Fan tanlang'),
-          h('a', { class: 'btn gold', href: first ? `#/subject/${first.slug}` : '#/subjects' }, 'Davom etish')),
-        h('div', { class: 'row' }, h('h2', { style: 'margin:0' }, 'Fanlar'), h('a', { href: '#/subjects', class: 'mu' }, 'Barchasi')),
-        h('div', { class: 'grid' }, subjects.filter((s) => s.active).slice(0, 4).map(subjectCard)),
-        h('p', { class: 'mu' }, `🔥 ${me.streak} kunlik seriya`));
+      setNav('home');
+      // Avval sahifa darhol chiziladi (telefondagi oxirgi ma'lumot bilan), keyin yangisi fonda olinadi
+      const paint = (m, subjects) => {
+        if (m) me = m;
+        setNav('home');
+        const first = (subjects || []).find((s) => s.active), y = window.scrollY;
+        show(
+          h('div', { class: 'row' }, h('div', null, h('div', { class: 'mu' }, 'Assalomu alaykum,'), h('h1', { 'data-notr': '' }, m ? m.name : '…')),
+            h('div', { class: 'row', style: 'gap:8px' }, h('a', { class: 'pill', href: '#/profile', 'aria-label': 'Profil' }, '👤'), h('a', { class: 'pill', href: '#/wallet', 'aria-label': 'Hamyon, balans ' + (m ? m.dinor : '…') }, '🪙 ' + (m ? m.dinor : '…')))),
+          A.demo && h('div', { class: 'note' }, 'Demo rejim: ma\'lumotlar namunaviy.'),
+          h('a', { class: 'card', href: '#/library' }, h('span', { class: 'ico' }, '📚'), h('span', { class: 'grow' }, h('b', null, 'Kutubxona'), h('div', { class: 'mu' }, 'Darsliklar, badiiy adabiyot, audiokitoblar'))),
+          h('a', { class: 'card', href: '#/cert' }, h('span', { class: 'ico' }, '🎓'), h('span', { class: 'grow' }, h('b', null, 'Milliy sertifikatga tayyorlov'), h('div', { class: 'mu' }, 'Vaqtli sinov imtihoni, xatolar tahlili'))),
+          h('a', { class: 'card', href: '#/uni' }, h('span', { class: 'ico' }, '🏛️'), h('span', { class: 'grow' }, h('b', null, 'Universitetga tayyorlov'), h('div', { class: 'mu' }, 'Vaqtli sinov, abituriyentlar uchun'))),
+          isTeacher() ? null : h('a', { class: 'card', href: '#/duels' }, h('span', { class: 'ico' }, '⚔️'), h('span', { class: 'grow' }, h('b', null, 'Bellashuv'), h('div', { class: 'mu' }, 'Do\'st bilan bilim poygasi, stavka bilan'))),
+          h('section', { class: 'hero' }, h('span', { class: 'mu', style: 'color:#fff;opacity:.8' }, 'BUGUNGI REJA'),
+            h('p', { style: 'margin:0;font-size:18px;font-weight:600' }, first ? `${first.title}: yangi mavzuni boshlang` : 'Fan tanlang'),
+            h('a', { class: 'btn gold', href: first ? `#/subject/${first.slug}` : '#/subjects' }, 'Davom etish')),
+          h('div', { class: 'row' }, h('h2', { style: 'margin:0' }, 'Fanlar'), h('a', { href: '#/subjects', class: 'mu' }, 'Barchasi')),
+          h('div', { class: 'grid' }, subjects ? subjects.filter((s) => s.active).slice(0, 4).map(subjectCard) : h('p', { class: 'mu', role: 'status' }, 'Yuklanmoqda…')),
+          m ? h('p', { class: 'mu' }, `🔥 ${m.streak} kunlik seriya`) : null,
+          A.pending() ? h('div', { class: 'note' }, '📥 Yuborilishi kutilayotgan javoblar bor') : null);
+        window.scrollTo(0, y);
+      };
+      const cm = A.peek('/me'), cs = A.peek('/subjects');
+      paint(cm, cs);
+      const [m, subjects] = await Promise.all([A.me(), A.subjects()]);
+      if (!['', '#', '#/'].includes(location.hash)) return;
+      if (!cm || !cs || JSON.stringify([m, subjects]) !== JSON.stringify([cm, cs])) paint(m, subjects);
     },
     async subjects() {
       setNav('subjects'); loading();
@@ -704,15 +724,26 @@
   }
   Object.assign(screens, window.TarixExt ? window.TarixExt({ h, show, loading, setNav, A, errText, runQuiz, route: (x) => route(x), isTeacher, certResult, KEY_PRICE, fail, bar }) : {});
   Object.assign(screens, window.TarixLib({ h, show, loading, setNav, A, errText, route: (x) => route(x), isTeacher, fail }));
+  const offlinePage = () => { setNav('home'); show(h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px' },
+    h('b', null, "Internet yo'q"), h('div', { class: 'mu' }, "Bu sahifa hali telefonda saqlanmagan. Internet bilan bir marta ochsangiz, keyin oflayn ishlaydi."),
+    h('a', { class: 'btn', href: '#/saved' }, 'Yuklab olinganlar'), h('a', { class: 'btn ghost', href: '#/' }, 'Bosh sahifaga'))); };
   async function route(force) {
     if (typeof force === 'string') { if (location.hash !== force) { location.hash = force; return; } }
     const parts = (location.hash.replace(/^#\/?/, '') || '').split('/');
     document.documentElement.setAttribute('data-theme', parts[0] === 'login' ? 'dark' : (A.store.get('theme') || 'dark'));
     renderTop(parts[0] === 'login');
     if (!A.demo && !A.store.get('token') && parts[0] !== 'login') { location.hash = '#/login'; return; }
-    if (!me && parts[0] !== 'login') { try { me = await A.me(); } catch (e) { if (e.message === 'unauthorized') return; } }
+    if (!me && parts[0] !== 'login') {
+      me = A.peek('/me') || null;
+      // bosh sahifa /me ni o'zi so'raydi: bu yerda kutib, ekranni bo'sh qoldirmaymiz
+      if (!me && parts[0] && parts[0] !== 'home') { try { me = await A.me(); } catch (e) { if (e.message === 'unauthorized') return; } }
+    }
     const fn = screens[parts[0] || 'home'];
-    try { await (fn ? fn(parts[1]) : fail()); } catch (e) { if (e.message !== 'unauthorized') fail(); }
+    try { await (fn ? fn(parts[1]) : fail()); } catch (e) {
+      if (e.message === 'unauthorized') return;
+      // internet yo'q va bu sahifa hali telefonda saqlanmagan
+      if (e.message === 'network') offlinePage(); else fail();
+    }
   }
   window.addEventListener('hashchange', () => route());
   route();

@@ -226,7 +226,10 @@ window.TarixExt = function (c) {
     const k = await A.task(id);
     const topicHref = '#/subjects';
     let get, done = false;
-    const submit = async () => { if (done) return; done = true; ck.stop(); loading(); try { const r = await A.taskSubmit(k.id, get()); reviewView(k, r, backHref); } catch (e) { done = false; alert(errText(e)); S.task(id); } };
+    const submit = async () => { if (done) return; done = true; ck.stop(); loading(); try { const r = await A.taskSubmit(k.id, get()); reviewView(k, r, backHref); } catch (e) {
+      if (e.message === 'queued') return show(h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px' },
+        h('b', null, '📥 Javoblaringiz saqlandi'), h('div', { class: 'mu' }, 'Internet qaytgach avtomatik yuboriladi va tekshiriladi.'), h('a', { class: 'btn', href: backHref }, 'Davom etish')));
+      done = false; alert(errText(e)); S.task(id); } };
     const ck = clock(k.minutes, submit);
     let backHref = topicHref; try { const tid = sessionStorage.getItem('lastTopic'); if (tid) backHref = '#/topic/' + tid; } catch (e) {}
     const body = k.type === 'match' ? playMatch(k) : k.type === 'cw' ? playCw(k) : playVenn(k);

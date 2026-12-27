@@ -11,7 +11,9 @@ function cors(env, req) {
   const list = allow.split(',').map((x) => x.trim()).filter(Boolean);
   return {
     'Access-Control-Allow-Origin': allow === '*' ? '*' : list.includes(origin) ? origin : list[0],
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range, X-Op-Id',
+    // preflight natijasi brauzerda saqlanadi: har so'rov oldidan qayta tekshirilmaydi
+    'Access-Control-Max-Age': '86400',
     'Access-Control-Expose-Headers': 'Accept-Ranges, Content-Length, Content-Range',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     Vary: 'Origin',
@@ -596,8 +598,33 @@ async function duelsRoute(env, req, user, path, h) {
   return json({ error: 'not_found' }, 404, h);
 }
 
-export default {
-  async fetch(req, env) {
+// Oflayn navbatdan kelgan javoblar: bir xil X-Op-Id ikkinchi marta hisoblanmaydi (dinor ikki marta berilmaydi).
+const ONCE = /^\/(topics\/\d+|tasks\/\d+|cert\/\d+|mistakes)\/submit\/?$/;
+async function once(req, env) {
+  const op = req.headers.get('X-Op-Id') || '';
+  const path = new URL(req.url).pathname;
+  if (req.method !== 'POST' || !/^[\w-]{8,64}$/.test(op) || !ONCE.test(path)) return handle(req, env);
+  const h = cors(env, req);
+  let user;
+  try { user = await authUser(req, env); } catch (e) { return json({ error: 'server_error' }, 500, h); }
+  if (!user) return handle(req, env);
+  const key = [user.id, op];
+  const claim = await env.DB.prepare('INSERT OR IGNORE INTO client_ops (user_id, op_id) VALUES (?, ?)').bind(...key).run();
+  if (!claim.meta.changes) {
+    const old = await env.DB.prepare('SELECT response FROM client_ops WHERE user_id = ? AND op_id = ?').bind(...key).first();
+    if (old && old.response) return new Response(old.response, { status: 200, headers: { 'Content-Type': 'application/json', ...h } });
+    return json({ error: 'in_progress' }, 409, h);
+  }
+  const res = await handle(req, env);
+  if (res.status === 200) await env.DB.prepare('UPDATE client_ops SET response = ? WHERE user_id = ? AND op_id = ?').bind(await res.clone().text(), ...key).run();
+  else await env.DB.prepare('DELETE FROM client_ops WHERE user_id = ? AND op_id = ?').bind(...key).run();
+  if (Math.random() < 0.02) await env.DB.prepare(`DELETE FROM client_ops WHERE created_at < datetime('now','-60 days')`).run();
+  return res;
+}
+
+export default { fetch: once };
+
+async function handle(req, env) {
     const h = cors(env, req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     const url = new URL(req.url);
@@ -1326,5 +1353,4 @@ export default {
     } catch (e) {
       return json({ error: 'server_error' }, 500, h);
     }
-  },
-};
+}

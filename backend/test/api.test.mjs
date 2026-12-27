@@ -862,3 +862,14 @@ test('kutubxona: o\'quvchi faqat o\'qiydi; ustoz javon, kitob, audio yuklaydi; c
   assert.equal(env.FILES.m.size, 0);
   assert.equal((await worker.fetch(new Request(url), env)).status, 404);
 });
+
+test('oflayn navbat: bir xil X-Op-Id bilan qayta yuborilgan javob ikki marta hisoblanmaydi', async () => {
+  const { env, r } = setup();
+  const send = () => worker.fetch(new Request('https://x/topics/1/submit', { method: 'POST', headers: { Authorization: 'Bearer tok1', 'Content-Type': 'application/json', 'X-Op-Id': 'op-12345678' }, body: JSON.stringify({ answers: correctAll(r, 1) }) }), env);
+  const a = await (await send()).json(), b = await (await send()).json();
+  assert.deepEqual(a, b);
+  assert.equal(r.prepare('SELECT COUNT(*) AS c FROM attempts').get().c, 1);
+  assert.equal(r.prepare('SELECT dinor FROM users WHERE id = 1').get().dinor, a.reward);
+  const pre = await worker.fetch(new Request('https://x/me', { method: 'OPTIONS' }), env);
+  assert.equal(pre.headers.get('Access-Control-Max-Age'), '86400');
+});
