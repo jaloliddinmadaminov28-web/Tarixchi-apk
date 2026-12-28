@@ -4,6 +4,10 @@ name = "tarixchi-apk"
 main = "backend/src/index.js"
 compatibility_date = "2026-12-01"
 
+# Sayt (web/) ham shu Worker orqali beriladi: statik fayllar bepul va cheklanmagan
+[assets]
+directory = "./web"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "tarixchi2"
@@ -19,4 +23,4 @@ binding = "FILES"
 bucket_name = "tarixchi2-files"
 
 [vars]
-ALLOWED_ORIGIN = "https://tarixchi2.netlify.app,https://venerable-horse-704fcc.netlify.app"
+ALLOWED_ORIGIN = "https://tarixchi-apk.jaloliddinmadaminov28.workers.dev,https://tarixchi2.netlify.app,https://venerable-horse-704fcc.netlify.app"

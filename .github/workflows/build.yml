@@ -4,7 +4,7 @@ on:
     inputs:
       site_url:
         description: "Ilova ochadigan sayt manzili (yangi Tarixchi 2.0 uchun standart)"
-        default: "https://tarixchi2.netlify.app"
+        default: "https://tarixchi-apk.jaloliddinmadaminov28.workers.dev"
 permissions:
   contents: write
 jobs:
@@ -25,7 +25,7 @@ jobs:
           SITE_URL: ${{ inputs.site_url }}
         run: |
           node -e "
-          const fs=require('fs'); const u=process.env.SITE_URL||'https://tarixchi2.netlify.app';
+          const fs=require('fs'); const u=process.env.SITE_URL||'https://tarixchi-apk.jaloliddinmadaminov28.workers.dev';
           if(!/^https:\/\/[\w.-]+(\/.*)?$/.test(u)) throw new Error('bad url');
           const c=JSON.parse(fs.readFileSync('capacitor.config.json','utf8')); c.server={url:u,cleartext:false};
           fs.writeFileSync('capacitor.config.json',JSON.stringify(c,null,2));"

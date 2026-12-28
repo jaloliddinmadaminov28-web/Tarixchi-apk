@@ -1,7 +1,7 @@
 // Ilova qobig'i oflayn ochilishi uchun. Avval internetdan olinadi (yangilanish darrov keladi),
 // internet bo'lmasa saqlangan nusxa beriladi. Server (API) so'rovlariga tegilmaydi.
-const CACHE = 'tarixchi-shell-1';
-const FILES = ['./', 'index.html', 'css/app.css',
+const CACHE = 'tarixchi-shell-2';
+const FILES = ['./', 'css/app.css',
   'js/i18n.js', 'js/config.js', 'js/mock.js', 'js/import.js', 'js/api.js', 'js/offline.js', 'js/sections.js', 'js/library.js', 'js/app.js',
   'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
@@ -17,7 +17,7 @@ self.addEventListener('fetch', (e) => {
       if (res.status === 200) await cache.put(req, res.clone()).catch(() => {});
       return res;
     } catch (err) {
-      const hit = await cache.match(req, { ignoreSearch: true }) || (req.mode === 'navigate' && await cache.match('index.html'));
+      const hit = await cache.match(req, { ignoreSearch: true }) || (req.mode === 'navigate' && await cache.match('./'));
       if (hit) return hit;
       throw err;
     }

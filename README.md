@@ -6,7 +6,7 @@ Barcha fanlar uchun o'quv platformasi (≈500 foydalanuvchi). Testlar, xatolar d
 | Qism | Joyi | Texnologiya |
 |---|---|---|
 | API | `backend/` → Cloudflare Worker `tarixchi-apk` | JS + D1 (`tarixchi2`) |
-| Ilova | `web/` → Netlify `tarixchi2.netlify.app` | oddiy JS (build yo'q) |
+| Ilova | `web/` → Cloudflare Worker (static assets): `https://tarixchi-apk.jaloliddinmadaminov28.workers.dev` | oddiy JS (build yo'q) |
 | Android | `.github/workflows/build.yml` | Capacitor (saytni ochadi) |
 | Eski ma'lumotni ko'chirish | `tools/convert-old-topics.mjs` | Node |
 
