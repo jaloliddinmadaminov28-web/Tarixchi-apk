@@ -546,7 +546,7 @@
       const btn = h('button', { class: 'btn glow', type: 'submit' }, 'Kirish →');
       const form = h('form', { style: 'display:flex;flex-direction:column;gap:12px', onsubmit: async (e) => {
         e.preventDefault(); err.textContent = ''; btn.disabled = true;
-        try { await A.login(u.value.trim(), p.value); me = null; location.hash = '#/'; }
+        try { await A.login(u.value.trim(), p.value); me = null; location.replace('#/'); }
         catch (x) { err.textContent = errText(x); btn.disabled = false; p.value = ''; p.focus(); }
       } }, field('Login', u), field('Parol', eye(p)), err, btn);
       show(h('div', { class: 'login screen-inner', style: 'display:flex;flex-direction:column' },
@@ -573,7 +573,7 @@
         h('div', { class: 'card' }, h('span', { class: 'ico' }, '👤'), h('span', { class: 'grow' }, h('b', null, me.name), h('div', { class: 'mu' }, 'Login: ' + (me.username || '—')))),
         me.role === 'admin' ? h('a', { class: 'card', href: '#/admin' }, h('span', { class: 'ico' }, '⚙️'), h('span', { class: 'grow' }, h('b', null, 'Boshqaruv'), h('div', { class: 'mu' }, 'Alohida parol bilan ochiladi'))) : null,
         form,
-        h('button', { class: 'btn ghost', onclick: async () => { await A.logout(); me = null; location.hash = '#/login'; } }, 'Chiqish'));
+        h('button', { class: 'btn ghost', onclick: async () => { await A.logout(); me = null; location.replace('#/login'); } }, 'Chiqish'));
     },
     async admin(sub) {
       if (!me || me.role !== 'admin') return route('#/');
@@ -728,11 +728,12 @@
     h('b', null, "Internet yo'q"), h('div', { class: 'mu' }, "Bu sahifa hali telefonda saqlanmagan. Internet bilan bir marta ochsangiz, keyin oflayn ishlaydi."),
     h('a', { class: 'btn', href: '#/saved' }, 'Yuklab olinganlar'), h('a', { class: 'btn ghost', href: '#/' }, 'Bosh sahifaga'))); };
   async function route(force) {
-    if (typeof force === 'string') { if (location.hash !== force) { location.hash = force; return; } }
+    if (typeof force === 'string') { if (location.hash !== force) { location.replace(force); return; } }
     const parts = (location.hash.replace(/^#\/?/, '') || '').split('/');
     document.documentElement.setAttribute('data-theme', parts[0] === 'login' ? 'dark' : (A.store.get('theme') || 'dark'));
     renderTop(parts[0] === 'login');
-    if (!A.demo && !A.store.get('token') && parts[0] !== 'login') { location.hash = '#/login'; return; }
+    if (!A.demo && !A.store.get('token') && parts[0] !== 'login') { location.replace('#/login'); return; }
+    if (!A.demo && parts[0] === 'login' && A.store.get('token')) { location.replace('#/'); return; }
     if (!me && parts[0] !== 'login') {
       me = A.peek('/me') || null;
       // bosh sahifa /me ni o'zi so'raydi: bu yerda kutib, ekranni bo'sh qoldirmaymiz
@@ -746,5 +747,16 @@
     }
   }
   window.addEventListener('hashchange', () => route());
+  // Ilova ichidagi "←": oldingi sahifa shu bo'lsa tarixda orqaga qaytadi, aks holda almashtiradi.
+  // Shunda telefonning "orqaga" tugmasi bilan sahifalar aylanib qolmaydi.
+  const plain = (h) => (h || '').replace(/^#?\/?/, '');
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a.pill[href^="#"]');
+    if (!a || a.textContent.trim() !== '←') return;
+    e.preventDefault();
+    const nav = window.navigation, prev = nav && nav.currentEntry && nav.entries()[nav.currentEntry.index - 1];
+    if (prev && plain(new URL(prev.url).hash) === plain(a.getAttribute('href'))) history.back();
+    else location.replace(a.getAttribute('href'));
+  });
   route();
 })();

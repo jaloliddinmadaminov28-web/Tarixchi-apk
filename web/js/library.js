@@ -223,7 +223,7 @@ window.TarixLib = function (c) {
         isTeacher() ? h('a', { class: 'mu', href: '#/book/' + b.id }, '✏️ Fayllarni boshqarish') : null))
         : r.books.map((b) => link('#/book/' + b.id, SEC[r.shelf.section][0], raw(b.title), b.author)),
       isTeacher() ? [form('Yangi kitob', err, [input('title', 'Kitob nomi', { required: true }), input('author', 'Muallif (ixtiyoriy)')], "Kitob qo'shish", async (f) => {
-        const made = await A.bookAdd({ shelf_id: Number(id), title: f.title.value, author: f.author.value }); c.route('#/book/' + made.id);
+        const made = await A.bookAdd({ shelf_id: Number(id), title: f.title.value, author: f.author.value }); location.hash = '#/book/' + made.id;
       }), remove("Javon va undagi hamma kitoblar o'chirilsinmi?", async () => { await A.shelfDelete(id); c.route(up); }, "Javonni o'chirish")] : null);
   };
 
