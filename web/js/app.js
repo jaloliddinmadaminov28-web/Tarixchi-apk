@@ -143,7 +143,7 @@
         setNav('home');
         const first = (subjects || []).find((s) => s.active), y = window.scrollY;
         show(
-          h('div', { class: 'row' }, h('div', null, h('div', { class: 'mu' }, 'Assalomu alaykum,'), h('h1', { 'data-notr': '' }, m ? m.name : '…')),
+          h('div', { class: 'card greet' }, h('div', { class: 'grow' }, h('div', { class: 'mu' }, 'Assalomu alaykum,'), h('h1', { 'data-notr': '' }, m ? m.name : '…')),
             h('div', { class: 'row', style: 'gap:8px' }, h('a', { class: 'pill', href: '#/profile', 'aria-label': 'Profil' }, '👤'), h('a', { class: 'pill', href: '#/wallet', 'aria-label': 'Hamyon, balans ' + (m ? m.dinor : '…') }, '🪙 ' + (m ? m.dinor : '…')))),
           A.demo && h('div', { class: 'note' }, 'Demo rejim: ma\'lumotlar namunaviy.'),
           h('a', { class: 'card', href: '#/library' }, h('span', { class: 'ico' }, '📚'), h('span', { class: 'grow' }, h('b', null, 'Kutubxona'), h('div', { class: 'mu' }, 'Darsliklar, badiiy adabiyot, audiokitoblar'))),

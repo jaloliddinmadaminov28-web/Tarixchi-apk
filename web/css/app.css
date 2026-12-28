@@ -148,3 +148,31 @@ nav a[aria-current] svg{filter:drop-shadow(0 0 6px rgba(255,141,184,.6))}
 .cwcur{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:10px 12px;font-weight:600}
 .cl{margin:0;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:14px}
 .venn{width:100%;max-height:260px;color:var(--tx)}
+
+/* ---- Ixcham kartalar va aniqroq yozuv ---- */
+:root{--mu:#3F4759;--bd:#CDD4E0}
+[data-theme=dark]{--card:rgba(32,21,46,.96);--bd:rgba(255,255,255,.2);--tx:#FFF;--mu:#DDD1E6}
+h1{font-size:20px;line-height:26px}
+h2{font-size:16px;margin:12px 0 4px}
+.screen{padding-left:14px;padding-right:14px;gap:8px}
+.card{border-radius:14px;padding:9px 12px;gap:10px}
+.card b{font-size:15px;font-weight:700}
+.mu{font-size:13px;line-height:18px}
+.ico,.tile{width:36px;height:36px;border-radius:11px;font-size:18px}
+.grid{gap:8px}
+.grid .card{flex-direction:row;align-items:center;min-height:56px;flex-wrap:wrap;gap:8px}
+.grid .card b{flex:1;min-width:0;font-size:13.5px;line-height:17px;overflow-wrap:anywhere}
+.hero{border-radius:16px;padding:12px 14px;gap:6px}
+.hero p{font-size:15px!important}
+.btn{min-height:42px;border-radius:12px}
+.opt{border-radius:12px;padding:11px 12px;min-height:44px}
+.note{border-radius:12px;padding:9px 12px}
+.tcard{border-radius:16px}
+.tcover{min-height:96px;padding:10px 12px}
+.tcover h3{font-size:16px;line-height:21px}
+.tfoot{padding:8px 12px}
+.locked{opacity:.75}
+.greet{justify-content:space-between}
+.greet h1{font-size:17px;line-height:22px;overflow-wrap:anywhere}
+.greet .pill{min-height:36px;display:inline-flex;align-items:center}
+.grid .card .mu{flex-basis:100%;margin-left:44px}
