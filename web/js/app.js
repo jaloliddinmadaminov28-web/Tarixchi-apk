@@ -211,7 +211,7 @@
     async results() {
       setNav('results'); loading();
       const s = await A.stats();
-      const stat = (v, l) => h('div', { class: 'card', style: 'flex-direction:column;align-items:flex-start;gap:2px;padding:12px' }, h('b', { style: 'font-size:20px' }, v), h('span', { class: 'mu' }, l));
+      const stat = (v, l) => h('div', { class: 'card stat' }, h('b', null, v), h('span', { class: 'mu' }, l));
       show(h('h1', null, 'Natijalar'),
         h('div', { class: 'grid', style: 'grid-template-columns:repeat(3,1fr)' }, stat(s.tests, 'Yechilgan test'), stat(s.accuracy == null ? '—' : s.accuracy + '%', "To'g'ri javob"), stat(s.streak + ' kun', 'Seriya')),
         h('a', { class: 'card', href: '#/wallet' }, h('span', { class: 'ico' }, '🪙'), h('span', { class: 'grow' }, h('b', null, s.dinor + ' dinor'), h('div', { class: 'mu' }, 'Hamyon, o\'tkazma, Pass Key'))),
@@ -401,7 +401,7 @@
       if (!isTeacher()) return route('#/');
       setNav('teacher'); loading();
       const o = await A.teacherOverview();
-      const stat = (v, l) => h('div', { class: 'card', style: 'flex-direction:column;align-items:flex-start;gap:2px;padding:12px' }, h('b', { style: 'font-size:20px' }, v), h('span', { class: 'mu' }, l));
+      const stat = (v, l) => h('div', { class: 'card stat' }, h('b', null, v), h('span', { class: 'mu' }, l));
       show(h('div', { class: 'row' }, h('h1', null, 'Ustoz paneli')),
         h('div', { class: 'grid', style: 'grid-template-columns:repeat(3,1fr)' }, stat(o.students, "O'quvchi"), stat(`${o.active7}/${o.students}`, 'Haftada faol'), stat(o.accuracy == null ? '—' : o.accuracy + '%', "O'rtacha natija")),
         h('a', { class: 'card', href: '#/topicset' }, h('span', { class: 'ico' }, '🖼️'), h('span', { class: 'grow' }, h('b', null, 'Mavzu sozlamalari'), h('div', { class: 'mu' }, 'Muqova rasmi, vaqt, videodarslar'))),
