@@ -30,7 +30,7 @@ jobs:
           const c=JSON.parse(fs.readFileSync('capacitor.config.json','utf8')); c.server={url:u,cleartext:false};
           fs.writeFileSync('capacitor.config.json',JSON.stringify(c,null,2));"
       - run: npx cap add android
-      - name: Block screenshots
+      - name: Block screenshots (admin bundan mustasno)
         run: |
           mkdir -p android/app/src/main/java/uz/tarixchi/app
           cat > android/app/src/main/java/uz/tarixchi/app/MainActivity.java <<'EOF'
@@ -45,9 +45,27 @@ jobs:
           import androidx.core.view.ViewCompat;
           import androidx.core.view.WindowInsetsCompat;
           import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
           public class MainActivity extends BridgeActivity {
+            // Skrinshot hamma uchun yopiq; sayt faqat admin kirganida ochadi
+            @CapacitorPlugin(name = "ScreenGuard")
+            public static class ScreenGuard extends Plugin {
+              @PluginMethod
+              public void allow(PluginCall call) {
+                final boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+                getActivity().runOnUiThread(() -> {
+                  if (on) getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                  else getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                  call.resolve();
+                });
+              }
+            }
             @Override
             public void onCreate(Bundle savedInstanceState) {
+              registerPlugin(ScreenGuard.class);
               super.onCreate(savedInstanceState);
               getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
               getWindow().setStatusBarColor(Color.parseColor("#07040C"));

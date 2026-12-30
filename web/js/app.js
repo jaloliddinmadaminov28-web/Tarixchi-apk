@@ -52,6 +52,8 @@
   const chats = {}; // AI ustoz suhbatlari (mavzu bo'yicha, xotirada)
 
   let me = null; // joriy foydalanuvchi (rol uchun)
+  // Android ilovada skrinshot faqat admin uchun ochiq (brauzerda hech narsa qilmaydi)
+  const screenGuard = () => { const c = window.Capacitor; if (c && c.nativePromise) c.nativePromise('ScreenGuard', 'allow', { on: !!(me && me.role === 'admin') }).catch(() => {}); };
   const isTeacher = () => me && (me.role === 'teacher' || me.role === 'admin');
   const ICONS = { home: 'M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z', subjects: 'M4 19.5V5a2 2 0 0 1 2-2h13v14H6a2 2 0 0 0-2 2.5zM6 17h13M9 7h6',
     duels: 'M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2M14.5 6.5L18 3h3v3l-3.5 3.5M5 14l4 4M7 17l-3 3M3 19l2 2', tutor: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12zM9 12h.01M12 12h.01M15 12h.01',
@@ -139,7 +141,7 @@
       setNav('home');
       // Avval sahifa darhol chiziladi (telefondagi oxirgi ma'lumot bilan), keyin yangisi fonda olinadi
       const paint = (m, subjects) => {
-        if (m) me = m;
+        if (m) { me = m; screenGuard(); }
         setNav('home');
         const first = (subjects || []).find((s) => s.active), y = window.scrollY;
         show(
@@ -742,8 +744,9 @@
       // bosh sahifa /me ni o'zi so'raydi: bu yerda kutib, ekranni bo'sh qoldirmaymiz
       if (!me && parts[0] && parts[0] !== 'home') { try { me = await A.me(); } catch (e) { if (e.message === 'unauthorized') return; } }
     }
+    screenGuard();
     const fn = screens[parts[0] || 'home'];
-    try { await (fn ? fn(parts[1]) : fail()); } catch (e) {
+    try { await (fn ? fn(parts[1]) : fail()); screenGuard(); } catch (e) {
       if (e.message === 'unauthorized') return;
       // internet yo'q va bu sahifa hali telefonda saqlanmagan
       if (e.message === 'network') offlinePage(); else fail();
