@@ -4,7 +4,7 @@ on:
   workflow_dispatch:          # qo'lda ishga tushirish: Actions -> Deploy API -> Run workflow
   push:
     branches: [main]
-    paths: ['backend/**']
+    paths: ['backend/**', 'web/js/score.js']
 
 jobs:
   deploy:

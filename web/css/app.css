@@ -176,3 +176,12 @@ h2{font-size:16px;margin:12px 0 4px}
 .greet h1{font-size:17px;line-height:22px;overflow-wrap:anywhere}
 .greet .pill{min-height:36px;display:inline-flex;align-items:center}
 .grid .card .mu{flex-basis:100%;margin-left:44px}
+
+/* MOCK imtihoni */
+.opt.sel{border:2px solid var(--ac);background:var(--acbg)}
+.exbar{position:sticky;top:0;z-index:15;display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--bg);border-bottom:1px solid var(--bd);padding:calc(8px + env(safe-area-inset-top,0px)) 0 8px}
+.exbar .pill{cursor:pointer;color:inherit;min-height:36px}
+.qn{min-height:40px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:600 14px Inter,system-ui,sans-serif;cursor:pointer}
+.qn.done{background:var(--acbg);border-color:var(--ac)}
+.qn.cur{outline:2px solid var(--gold)}
+.chips button[aria-pressed=true]{border-color:var(--ac);background:var(--acbg)}

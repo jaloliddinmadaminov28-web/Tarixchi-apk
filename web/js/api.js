@@ -20,7 +20,7 @@
   const temporary = (e) => e.status === 0 || e.status >= 500 || e.status === 429 || e.status === 409 && e.message === 'in_progress';
 
   // ---------- Oflayn kesh: o'qiladigan ma'lumotlar telefonda saqlanadi, internet bo'lmasa shu nusxa beriladi ----------
-  const CACHEABLE = /^\/(me(\/stats)?|subjects(\?.*)?|subjects\/[\w-]+\/(topics|videos|history)(\?.*)?|topics\/\d+\/(questions(\?meta=1)?|tasks)|tasks\/\d+|mistakes|wallet|leaderboard\?.*|library(\/(shelves|books)\/\d+)?)$/;
+  const CACHEABLE = /^\/(me(\/stats)?|subjects(\?.*)?|subjects\/[\w-]+\/(topics|videos|history)(\?.*)?|topics\/\d+\/(questions(\?meta=1)?|tasks)|tasks\/\d+|mistakes|wallet|leaderboard\?.*|library(\/(shelves|books)\/\d+)?|mocks(\/history)?)$/;
   const peek = (path) => { try { const v = store.get('c:' + path); return v == null ? undefined : JSON.parse(v); } catch (e) { return undefined; } };
   function clearCache() { try { Object.keys(localStorage).filter((k) => k.startsWith('c:')).forEach((k) => localStorage.removeItem(k)); } catch (e) {} }
   async function cached(path) {
@@ -133,6 +133,17 @@
     teacherVideoDelete: (id) => call(`/teacher/videos/${id}/delete`, { method: 'POST', body: '{}' }),
     coverUrl: (id, v) => `${base}/topics/${id}/cover?v=${v || 1}`,
     certSubmit: (id, answers) => queued(`/cert/${id}/submit`, { answers }),
+    mockList: () => call('/mocks'),
+    mockGet: (id) => raw(`/mocks/${id}`, { timeout: 20000 }),
+    mockSubmit: (id, body) => queued(`/mocks/${id}/submit`, body, false),
+    mockHistory: () => call('/mocks/history'),
+    mockAttempt: (id) => raw(`/mocks/attempts/${id}`, { timeout: 15000 }),
+    mockExplain: (attempt_id, key) => call('/mocks/explain', { method: 'POST', body: JSON.stringify({ attempt_id, key }) }),
+    adminMocks: () => call('/admin/mocks'),
+    adminMockAdd: (mock) => call('/admin/mocks', { method: 'POST', body: JSON.stringify({ mock }) }),
+    adminMockActive: (id, active) => call(`/admin/mocks/${id}/active`, { method: 'POST', body: JSON.stringify({ active }) }),
+    adminMockAnswers: (id) => call(`/admin/mocks/${id}/answers`),
+    adminMockAccept: (id, key, answer) => call(`/admin/mocks/${id}/accept`, { method: 'POST', body: JSON.stringify({ key, answer }) }),
     adminUsers: () => call('/admin/users'),
     adminCreate: (d) => call('/admin/users', { method: 'POST', body: JSON.stringify(d) }),
     adminBulk: (names, grade) => call('/admin/users/bulk', { method: 'POST', body: JSON.stringify({ names, grade: grade || null }) }),

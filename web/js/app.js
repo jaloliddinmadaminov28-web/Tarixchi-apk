@@ -592,9 +592,11 @@
       }
       if (sub === 'users') return screens.adminUsers();
       if (sub === 'subjects') return screens.adminSubjects();
+      if (sub === 'mocks') return screens.mockadmin();
       show(h('div', { class: 'row' }, h('h1', null, 'Boshqaruv'), h('button', { class: 'pill', onclick: async () => { await A.adminLock(); route('#/'); } }, '🔒 Qulflash')),
         h('a', { class: 'card', href: '#/admin/subjects' }, h('span', { class: 'ico' }, '📚'), h('span', { class: 'grow' }, h('b', null, 'Fanlar'), h('div', { class: 'mu' }, "Yangi fan qo'shish, yoqish/o'chirish, sertifikat bo'limi"))),
         h('a', { class: 'card', href: '#/admin/users' }, h('span', { class: 'ico' }, '👥'), h('span', { class: 'grow' }, h('b', null, 'Foydalanuvchilar'), h('div', { class: 'mu' }, 'Login va parol berish, bloklash, rol'))),
+        h('a', { class: 'card', href: '#/admin/mocks' }, h('span', { class: 'ico' }, '⏱️'), h('span', { class: 'grow' }, h('b', null, 'MOCK variantlar'), h('div', { class: 'mu' }, 'Milliy sertifikat: variant yuklash, ochiq javoblarni tekshirish'))),
         h('p', { class: 'mu' }, "Panel 30 daqiqadan keyin o'zi qulflanadi."));
     },
     async adminSubjects() {
@@ -723,10 +725,11 @@
         themeBtn()));
   }
   Object.assign(screens, window.TarixExt ? window.TarixExt({ h, show, loading, setNav, A, errText, runQuiz, route: (x) => route(x), isTeacher, certResult, KEY_PRICE, fail, bar }) : {});
+  Object.assign(screens, window.TarixExam({ h, show, loading, setNav, A, errText, route: (x) => route(x) }));
   Object.assign(screens, window.TarixLib({ h, show, loading, setNav, A, errText, route: (x) => route(x), isTeacher, fail }));
   const offlinePage = () => { setNav('home'); show(h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px' },
     h('b', null, "Internet yo'q"), h('div', { class: 'mu' }, "Bu sahifa hali telefonda saqlanmagan. Internet bilan bir marta ochsangiz, keyin oflayn ishlaydi."),
-    h('a', { class: 'btn', href: '#/saved' }, 'Yuklab olinganlar'), h('a', { class: 'btn ghost', href: '#/' }, 'Bosh sahifaga'))); };
+    h('a', { class: 'btn', href: '#/saved' }, 'Yuklab olinganlar'), h('a', { class: 'btn ghost', href: '#/mock' }, 'MOCK imtihoni'), h('a', { class: 'btn ghost', href: '#/' }, 'Bosh sahifaga'))); };
   async function route(force) {
     if (typeof force === 'string') { if (location.hash !== force) { location.replace(force); return; } }
     const parts = (location.hash.replace(/^#\/?/, '') || '').split('/');

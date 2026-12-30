@@ -1,5 +1,6 @@
 // Tarixchi 2.0 API (Cloudflare Worker + D1)
 import { library, serveFile } from './library.js';
+import { mockExam, mockAdmin } from './mockexam.js';
 
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -335,6 +336,12 @@ async function tutorReply(env, body, user) {
     if (found) ctx = `Mavzu: ${found.title}.\nUstoz konspekti:\n${found.notes}`;
   }
 
+  return askModel(env, user, [{ role: 'system', content: TUTOR_SYSTEM + (ctx ? '\n\n' + ctx : '') },
+    ...turns.map((t) => ({ role: t.role === 'model' ? 'assistant' : 'user', content: t.parts[0].text }))]);
+}
+
+// Model chaqiruvi va kunlik limit (AI ustoz va MOCK izohlari uchun umumiy)
+async function askModel(env, user, messages) {
   // Kunlik limit: avval band qilamiz (poyga holatiga qarshi), model xato bersa qaytaramiz
   const limit = Number(env.TUTOR_DAILY_LIMIT) > 0 ? Number(env.TUTOR_DAILY_LIMIT) : TUTOR_LIMIT;
   const day = "date('now','+5 hours')";
@@ -344,8 +351,6 @@ async function tutorReply(env, body, user) {
   const release = () => env.DB.prepare(`UPDATE tutor_usage SET n = MAX(n - 1, 0) WHERE user_id = ? AND day = ${day}`).bind(user.id).run();
 
   if (!env.AI) { await release(); return { status: 503, error: 'tutor_unavailable' }; }
-  const messages = [{ role: 'system', content: TUTOR_SYSTEM + (ctx ? '\n\n' + ctx : '') },
-    ...turns.map((t) => ({ role: t.role === 'model' ? 'assistant' : 'user', content: t.parts[0].text }))];
   let text = '';
   try {
     // Kalit kerak emas: model wrangler.toml dagi [ai] bog'lanishi orqali chaqiriladi.
@@ -666,6 +671,8 @@ async function handle(req, env) {
       const user = await authUser(req, env);
       if (!user) return json({ error: 'unauthorized' }, 401, h);
       if (path === '/library' || path.startsWith('/library/')) return await library(req, env, url, path, user, rank[user.role] >= rank.teacher, (body, status = 200) => json(body, status, h));
+      if (path === '/mocks' || path.startsWith('/mocks/')) return await mockExam(req, env, path, user, (body, status = 200) => json(body, status, h),
+        (system, prompt) => askModel(env, user, [{ role: 'system', content: system }, { role: 'user', content: prompt }]));
 
 
       // ---------- Admin paneli: alohida parol bilan ochiladi (30 daqiqa) ----------
@@ -693,6 +700,7 @@ async function handle(req, env) {
           return json({ unlocked: false }, 200, h);
         }
         if (!(user.admin_until > Date.now())) return json({ error: 'locked' }, 403, h);
+        if (path === '/admin/mocks' || path.startsWith('/admin/mocks/')) return await mockAdmin(req, env, path, user, (body, status = 200) => json(body, status, h));
       }
 
       if (path === '/me') return json({ id: user.id, name: user.name, username: user.username, role: user.role, dinor: user.dinor, streak: user.streak }, 200, h);
