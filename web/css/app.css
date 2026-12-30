@@ -185,3 +185,6 @@ h2{font-size:16px;margin:12px 0 4px}
 .qn.done{background:var(--acbg);border-color:var(--ac)}
 .qn.cur{outline:2px solid var(--gold)}
 .chips button[aria-pressed=true]{border-color:var(--ac);background:var(--acbg)}
+.qtable{overflow-x:auto}
+.qtable table{width:100%;border-collapse:collapse;font-size:13.5px}
+.qtable th,.qtable td{border:1px solid var(--bd);padding:6px;text-align:left;vertical-align:top}

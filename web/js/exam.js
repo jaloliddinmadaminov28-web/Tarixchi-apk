@@ -8,6 +8,7 @@ window.TarixExam = function (c) {
   const col = (...k) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:10px' }, ...k);
   const raw = (tag, attrs, ...k) => h(tag, { 'data-notr': true, ...attrs }, ...k); // savol matni tarjima qilinmaydi
   const picture = (src) => (src ? h('img', { src, alt: 'Savol rasmi', style: 'max-width:100%;border-radius:12px' }) : null);
+  const grid = (rows) => (rows ? raw('div', { class: 'qtable' }, h('table', null, rows.map((r, i) => h('tr', null, r.map((v) => h(i ? 'td' : 'th', null, v)))))) : null);
   const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
   const uid = () => (A.peek('/me') || {}).id || Number(A.store.get('uid')) || 0;
   const when = (ms) => new Date(ms).toLocaleString('uz-UZ', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -154,7 +155,7 @@ window.TarixExam = function (c) {
       run = active() || run; run.pos = pos; saveActive(run);
       body.replaceChildren(
         h('div', { class: 'mu' }, `${n}-savol / 45 · ${M.SECTIONS[M.section(n)]}`),
-        raw('div', { style: 'font-weight:600;white-space:pre-wrap' }, it.q), picture(it.image) || '',
+        raw('div', { style: 'font-weight:600;white-space:pre-wrap' }, it.q), picture(it.image) || '', grid(it.table) || '',
         ...(it.parts ? it.parts.map((p, i) => {
           const key = n + 'ab'[i];
           return h('label', { style: 'display:flex;flex-direction:column;gap:6px' }, raw('span', { style: 'white-space:pre-wrap' }, `${'ab'[i]}) ${p.q}`),
@@ -219,7 +220,7 @@ window.TarixExam = function (c) {
       for (const b of bar.children) b.setAttribute('aria-pressed', String(b.dataset.s === status));
       list.replaceChildren(...(items.length ? items.map((r) => col(
         h('div', { class: 'mu' }, `${r.key}-band · ${r.topic}`),
-        raw('div', { style: 'font-weight:600;white-space:pre-wrap' }, r.question), picture(r.image),
+        raw('div', { style: 'font-weight:600;white-space:pre-wrap' }, r.question), picture(r.image), grid(r.table),
         r.chosen ? h('div', { style: `color:var(--${r.status === 'ok' ? 'ok' : 'bad'})` }, 'Sizning javobingiz: ', raw('span', null, r.chosen)) : h('div', { class: 'mu' }, 'Javob berilmagan'),
         r.status === 'ok' ? null : h('div', { style: 'color:var(--ok)' }, 'To‘g‘ri javob: ', raw('span', null, r.answer)),
         r.near ? h('div', { class: 'mu' }, 'Imlosi yaqin: administrator tasdiqlasa, ball qayta hisoblanadi.') : null,

@@ -94,6 +94,9 @@
         const out = { n, q };
         if (image(it.image)) out.image = it.image;
         else if (it.image) return err(`${n}-topshiriq: rasm JPG/PNG/WebP (data:) va 200 KB gacha bo'lsin`);
+        const table = Array.isArray(it.table) && it.table.length <= 15 && it.table.every((r) => Array.isArray(r) && r.length >= 2 && r.length <= 4) ? it.table.map((r) => r.map((v) => str(v, 300))) : null;
+        if (table) out.table = table;
+        else if (it.table) return err(`${n}-topshiriq: jadval 2–4 ustun va 15 qatorgacha bo'lsin`);
         if (n <= 32) {
           const options = (Array.isArray(it.options) ? it.options : []).map((v) => str(v, 500));
           if (options.length !== 4 || options.some((o) => !o)) return err(`${n}-topshiriq: 4 ta javob varianti kerak`);
@@ -125,7 +128,7 @@
 
   // Baholanadigan bandlar: 1..35 va 36a, 36b, …
   const bands = (mock) => mock.items.flatMap((it) => (it.parts
-    ? it.parts.map((p, i) => ({ ...p, key: it.n + 'ab'[i], n: it.n, stem: it.q, image: it.image }))
+    ? it.parts.map((p, i) => ({ ...p, key: it.n + 'ab'[i], n: it.n, stem: it.q, image: it.image, table: it.table }))
     : [{ ...it, key: String(it.n) }]));
   const keys = (mock) => bands(mock).map((b) => b.key);
 
@@ -146,7 +149,7 @@
         if (open) { const c = check(v, b.answers); status = c === 'ok' ? 'ok' : 'wrong'; near = c === 'near'; } else status = v === b.correct ? 'ok' : 'wrong';
       }
       const show = (i) => (opts && Number.isInteger(i) && opts[i] !== undefined ? `${'ABCDEF'[i]}) ${opts[i]}` : null);
-      return { key: b.key, n: b.n, section: section(b.n), topic: b.topic, question: b.stem ? `${b.stem}\n${b.q}` : b.q, image: b.image, status, near,
+      return { key: b.key, n: b.n, section: section(b.n), topic: b.topic, question: b.stem ? `${b.stem}\n${b.q}` : b.q, image: b.image, table: b.table, status, near,
         chosen: blank ? null : open ? String(v).slice(0, 200) : show(v), answer: open ? b.answers.join(' / ') : show(b.correct), explanation: b.explanation };
     });
     const count = (s) => review.filter((r) => r.status === s).length;
