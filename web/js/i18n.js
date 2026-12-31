@@ -1,5 +1,5 @@
 // Til almashtirish: UZ (asl) / RU / EN. O'quvchi ko'radigan ekranlar tarjima qilinadi.
-// Ustoz va administrator panellari hozircha faqat o'zbekcha.
+// Ustoz va administrator panellari tarjimasi i18n-ui.js faylida.
 (function () {
   const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
   const norm = (s) => s.replace(/[\u2018\u2019\u02BB\u02BC`]/g, "'");
@@ -148,8 +148,25 @@
   const T = {};
   for (const [k, v] of Object.entries(D)) T[norm(k)] = v;
   const idx = () => (lang === 'ru' ? 0 : 1);
+  const W = {}, P = []; // qo'shimcha lug'at: aniq matnlar va ‹0› shablonlari
+  function add(dict) {
+    for (const k in dict) {
+      if (!k.includes('‹')) { W[k] = dict[k]; continue; }
+      const order = [], short = k.replace(/‹\d›/g, '').trim().length < 7; // qisqa shablon faqat songa mos keladi
+      const re = new RegExp('^' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/‹(\d)›/g, (_, n) => { order.push(+n); return short ? '([\\d+]+)' : '([\\s\\S]*?)'; }) + '$');
+      P.push({ re, order, out: dict[k], size: k.replace(/‹\d›/g, '').length });
+    }
+    P.sort((a, b) => b.size - a.size);
+    if (lang !== 'uz' && document.body) node(document.body);
+  }
   function t(s) {
     if (lang === 'uz' || typeof s !== 'string' || !s) return s;
+    const full = norm(s.trim());
+    if (W[full]) return s.replace(s.trim(), () => W[full][idx()]);
+    for (const p of P) {
+      const m2 = full.match(p.re);
+      if (m2) return p.out[idx()].replace(/‹(\d)›/g, (_, n) => t(m2[p.order.indexOf(+n) + 1] || ''));
+    }
     const m = s.match(/^([^\p{L}\p{N}]*)([\s\S]*?)(\s*)$/u); const pre = m[1], core = m[2], post = m[3];
     if (!core) return s;
     const n = norm(core), hit = T[n] || T[norm(pre + core)];
@@ -172,7 +189,7 @@
   // alert / confirm / prompt ham tarjima qilinadi
   for (const f of ['alert', 'confirm', 'prompt']) { const o = window[f].bind(window); window[f] = (m, ...r) => o(t(String(m)), ...r); }
   window.I18N = {
-    get lang() { return lang; }, t, locale: () => (lang === 'ru' ? 'ru-RU' : lang === 'en' ? 'en-GB' : 'uz-UZ'),
+    get lang() { return lang; }, t, add, locale: () => (lang === 'ru' ? 'ru-RU' : lang === 'en' ? 'en-GB' : 'uz-UZ'),
     set(l) { if (!['uz', 'ru', 'en'].includes(l) || l === lang) return false; lang = l; store.set('lang', l); document.documentElement.lang = l; return true; },
   };
 })();

@@ -138,7 +138,7 @@
     mockSubmit: (id, body) => queued(`/mocks/${id}/submit`, body, false),
     mockHistory: () => call('/mocks/history'),
     mockAttempt: (id) => raw(`/mocks/attempts/${id}`, { timeout: 15000 }),
-    mockExplain: (attempt_id, key) => call('/mocks/explain', { method: 'POST', body: JSON.stringify({ attempt_id, key }) }),
+    mockExplain: (attempt_id, key) => call('/mocks/explain', { method: 'POST', body: JSON.stringify({ attempt_id, key, lang: window.I18N && window.I18N.lang }) }),
     adminMocks: () => call('/admin/mocks'),
     adminMockAdd: (mock) => call('/admin/mocks', { method: 'POST', body: JSON.stringify({ mock }) }),
     adminMockActive: (id, active) => call(`/admin/mocks/${id}/active`, { method: 'POST', body: JSON.stringify({ active }) }),
@@ -173,7 +173,7 @@
     duel: (id) => call(`/duels/${id}`),
     duelQuestions: (id) => call(`/duels/${id}/questions`),
     duelSubmit: (id, answers) => call(`/duels/${id}/submit`, { method: 'POST', body: JSON.stringify({ answers }) }),
-    tutor: (message, topic_id, history) => call('/tutor', { method: 'POST', body: JSON.stringify({ message, topic_id: topic_id || undefined, history }) }),
+    tutor: (message, topic_id, history) => call('/tutor', { method: 'POST', body: JSON.stringify({ message, topic_id: topic_id || undefined, history, lang: window.I18N && window.I18N.lang }) }),
     tutorLeft: () => call('/tutor/left'),
     stt: async (blob) => {
       const token = store.get('token');

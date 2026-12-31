@@ -298,6 +298,12 @@ Qoidalar:
 
 function cleanText(x) { return typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, TUTOR_MAX_CHARS) : ''; }
 
+// Interfeys tili rus yoki ingliz bo'lsa, AI ham shu tilda javob beradi
+function langNote(lang) {
+  const name = lang === 'ru' ? 'rus tilida (по-русски)' : lang === 'en' ? 'ingliz tilida (in English)' : '';
+  return name ? `\n\nMUHIM: yuqoridagi til qoidasi o'rniga javobni faqat ${name} yoz.` : '';
+}
+
 async function tutorReply(env, body, user) {
   const message = cleanText(body && body.message);
   if (!message) return { status: 400, error: 'empty_message' };
@@ -336,7 +342,7 @@ async function tutorReply(env, body, user) {
     if (found) ctx = `Mavzu: ${found.title}.\nUstoz konspekti:\n${found.notes}`;
   }
 
-  return askModel(env, user, [{ role: 'system', content: TUTOR_SYSTEM + (ctx ? '\n\n' + ctx : '') },
+  return askModel(env, user, [{ role: 'system', content: TUTOR_SYSTEM + (ctx ? '\n\n' + ctx : '') + langNote(body.lang) },
     ...turns.map((t) => ({ role: t.role === 'model' ? 'assistant' : 'user', content: t.parts[0].text }))]);
 }
 
@@ -672,7 +678,7 @@ async function handle(req, env) {
       if (!user) return json({ error: 'unauthorized' }, 401, h);
       if (path === '/library' || path.startsWith('/library/')) return await library(req, env, url, path, user, rank[user.role] >= rank.teacher, (body, status = 200) => json(body, status, h));
       if (path === '/mocks' || path.startsWith('/mocks/')) return await mockExam(req, env, path, user, (body, status = 200) => json(body, status, h),
-        (system, prompt) => askModel(env, user, [{ role: 'system', content: system }, { role: 'user', content: prompt }]));
+        (system, prompt, lang) => askModel(env, user, [{ role: 'system', content: system + langNote(lang) }, { role: 'user', content: prompt }]));
 
 
       // ---------- Admin paneli: alohida parol bilan ochiladi (30 daqiqa) ----------

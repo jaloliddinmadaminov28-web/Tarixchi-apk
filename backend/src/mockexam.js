@@ -131,12 +131,12 @@ export async function mockExam(req, env, path, user, reply, askAI) {
   }
 
   if (path === '/mocks/explain' && req.method === 'POST') {
-    const { attempt_id, key } = await req.json();
+    const { attempt_id, key, lang } = await req.json();
     const a = await attempt(env, user.id, 'id', Number(attempt_id) || 0);
     const r = a && a.review.find((x) => x.key === String(key));
     if (!r) return reply({ error: 'not_found' }, 404);
     const prompt = `Mavzu: ${r.topic}\nSavol: ${r.question}\nO'quvchi javobi: ${r.chosen || "(bo'sh qoldirgan)"}\nTo'g'ri javob: ${r.answer}` + (r.explanation ? `\nUstoz izohi: ${r.explanation}` : '');
-    const out = await askAI(EXPLAIN_SYSTEM, prompt);
+    const out = await askAI(EXPLAIN_SYSTEM, prompt, lang);
     if (out.status !== 200) return reply({ error: out.error, limit: out.limit }, out.status);
     return reply({ reply: out.reply, left: out.left });
   }

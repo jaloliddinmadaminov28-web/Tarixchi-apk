@@ -192,3 +192,5 @@ h2{font-size:16px;margin:12px 0 4px}
 .grid .card.stat{flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:2px;min-width:0;padding:12px}
 .grid .card.stat b{flex:none;font-size:20px;line-height:26px}
 .grid .card.stat .mu{flex-basis:auto;margin:0;max-width:100%;font-size:12px;line-height:16px;overflow-wrap:anywhere}
+/* Ruscha menyu yozuvlari sig'ishi uchun */
+html[lang=ru] nav a{font-size:10px;letter-spacing:-.2px;white-space:nowrap;min-width:0}

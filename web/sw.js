@@ -1,8 +1,8 @@
 // Ilova qobig'i oflayn ochilishi uchun. Avval internetdan olinadi (yangilanish darrov keladi),
 // internet bo'lmasa saqlangan nusxa beriladi. Server (API) so'rovlariga tegilmaydi.
-const CACHE = 'tarixchi-shell-9';
+const CACHE = 'tarixchi-shell-10';
 const FILES = ['./', 'css/app.css', 'img/blackhole.webp',
-  'js/i18n.js', 'js/config.js', 'js/mock.js', 'js/import.js', 'js/score.js', 'js/api.js', 'js/exam.js', 'js/offline.js', 'js/sections.js', 'js/library.js', 'js/app.js',
+  'js/i18n.js', 'js/i18n-ui.js', 'js/config.js', 'js/mock.js', 'js/import.js', 'js/score.js', 'js/api.js', 'js/exam.js', 'js/offline.js', 'js/sections.js', 'js/library.js', 'js/app.js',
   'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys()
