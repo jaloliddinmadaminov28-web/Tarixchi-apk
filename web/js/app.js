@@ -150,7 +150,7 @@
           A.demo && h('div', { class: 'note' }, 'Demo rejim: ma\'lumotlar namunaviy.'),
           h('a', { class: 'card', href: '#/library' }, h('span', { class: 'ico' }, '📚'), h('span', { class: 'grow' }, h('b', null, 'Kutubxona'), h('div', { class: 'mu' }, 'Darsliklar, badiiy adabiyot, audiokitoblar'))),
           h('a', { class: 'card', href: '#/cert' }, h('span', { class: 'ico' }, '🎓'), h('span', { class: 'grow' }, h('b', null, 'Milliy sertifikatga tayyorlov'), h('div', { class: 'mu' }, 'Vaqtli sinov imtihoni, xatolar tahlili'))),
-          h('a', { class: 'card', href: '#/uni' }, h('span', { class: 'ico' }, '🏛️'), h('span', { class: 'grow' }, h('b', null, 'Universitetga tayyorlov'), h('div', { class: 'mu' }, 'Vaqtli sinov, abituriyentlar uchun'))),
+          h('a', { class: 'card', href: '#/uni' }, h('span', { class: 'ico' }, '🏛️'), h('span', { class: 'grow' }, h('b', null, 'UNIVERSITET FANLARI'), h('div', { class: 'mu' }, 'Vaqtli sinov, abituriyentlar uchun'))),
           isTeacher() ? null : h('a', { class: 'card', href: '#/duels' }, h('span', { class: 'ico' }, '⚔️'), h('span', { class: 'grow' }, h('b', null, 'Bellashuv'), h('div', { class: 'mu' }, 'Do\'st bilan bilim poygasi, stavka bilan'))),
           h('section', { class: 'hero' }, h('span', { class: 'mu', style: 'color:#fff;opacity:.8' }, 'BUGUNGI REJA'),
             h('p', { style: 'margin:0;font-size:18px;font-weight:600' }, first ? `${first.title}: yangi mavzuni boshlang` : 'Fan tanlang'),

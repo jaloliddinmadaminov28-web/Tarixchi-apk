@@ -118,7 +118,7 @@
     'Ko\'rildi deb belgilash': ['Отметить как просмотренное', 'Mark as watched'], 'Videoni ochish': ['Открыть видео', 'Open video'], '▶ Ko\'rish': ['▶ Смотреть', '▶ Watch'],
     'Hali bajarilgan topshiriq yo\'q. Natijalaringiz va xatolaringiz shu yerda ko\'rinadi.': ['Заданий пока нет. Здесь появятся ваши результаты и ошибки.', 'No completed tasks yet. Your results and mistakes will appear here.'],
     'Oxirgi urinishlar': ['Последние попытки', 'Recent attempts'], 'Xatolarni takrorlash': ['Повторить ошибки', 'Review mistakes'], 'Xato yo\'q. Ajoyib!': ['Ошибок нет. Отлично!', 'No mistakes. Great!'],
-    'Universitetga tayyorlov': ['Подготовка к университету', 'University prep'], 'Vaqtli sinov, abituriyentlar uchun': ['Пробный тест на время для абитуриентов', 'Timed practice for applicants'],
+    'UNIVERSITET FANLARI': ['УНИВЕРСИТЕТСКИЕ ПРЕДМЕТЫ', 'UNIVERSITY SUBJECTS'], 'Vaqtli sinov, abituriyentlar uchun': ['Пробный тест на время для абитуриентов', 'Timed practice for applicants'],
     'Hozircha universitet bo\'limiga fan qo\'shilmagan. Administrator fanni shu bo\'limga qo\'shadi.': ['В раздел университета пока не добавлены предметы. Их добавит администратор.', 'No subjects have been added to the university section yet. The administrator will add them.'],
     'Bosh sahifa': ['Главная', 'Home'], 'Til': ['Язык', 'Language'],
     'Test': ['Тест', 'Test'], '📝 Mavzular': ['📝 Темы', '📝 Topics'], 'Topshirish': ['Сдать', 'Submit'], 'Aniq topshirasizmi? Yana bosing': ['Точно сдать? Нажмите ещё раз', 'Submit for sure? Press again'],

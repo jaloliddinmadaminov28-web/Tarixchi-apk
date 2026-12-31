@@ -110,7 +110,7 @@ window.TarixExt = function (c) {
       try { const ex = await A.certStart(slug, n, track); runQuiz(ex.questions, (answers) => A.certSubmit(ex.id, answers), base, (r) => certResult(r, base), { limitMs: ex.limit_ms }); }
       catch (x) { msg.textContent = errText(x); btns.forEach((b) => { b.disabled = false; }); }
     };
-    show(row(back('#/'), h('h1', null, uni ? 'Universitet' : 'Milliy sertifikat')), mockCard,
+    show(row(back('#/'), h('h1', null, uni ? 'UNIVERSITET FANLARI' : 'Milliy sertifikat')), mockCard,
       h('div', { class: 'note' }, "Bu rasmiy imtihon emas: vaqt cheklangan sinov mashqi. Savollar fanning barcha mavzularidan tasodifiy olinadi. Har savolga 1,5 daqiqa."), msg,
       subs.length ? subs.map((s) => {
         const counts = [10, 20, 30, 45].filter((n) => n <= s.questions); if (!counts.length && s.questions >= 5) counts.push(s.questions);

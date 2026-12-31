@@ -1,6 +1,6 @@
 // Ilova qobig'i oflayn ochilishi uchun. Avval internetdan olinadi (yangilanish darrov keladi),
 // internet bo'lmasa saqlangan nusxa beriladi. Server (API) so'rovlariga tegilmaydi.
-const CACHE = 'tarixchi-shell-8';
+const CACHE = 'tarixchi-shell-9';
 const FILES = ['./', 'css/app.css', 'img/blackhole.webp',
   'js/i18n.js', 'js/config.js', 'js/mock.js', 'js/import.js', 'js/score.js', 'js/api.js', 'js/exam.js', 'js/offline.js', 'js/sections.js', 'js/library.js', 'js/app.js',
   'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs'];
