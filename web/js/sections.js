@@ -283,7 +283,7 @@ window.TarixExt = function (c) {
   function vennSvg(sets) {
     const NS = 'http://www.w3.org/2000/svg', mk = (t, a) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
     const three = sets.length === 3, svg = mk('svg', { viewBox: three ? '0 0 300 230' : '0 0 300 170', class: 'venn', role: 'img', 'aria-label': 'Eyler-Venn diagrammasi: ' + sets.join(', ') });
-    const pos = three ? [[110, 85], [190, 85], [150, 148]] : [[112, 85], [188, 85]], col = ['#3b82f6', '#22d3ee', '#f2c25b'], R = three ? 62 : 70;
+    const pos = three ? [[110, 85], [190, 85], [150, 148]] : [[112, 85], [188, 85]], col = ['#f59e0b', '#fde68a', '#f2c25b'], R = three ? 62 : 70;
     pos.forEach(([x, y], i) => svg.append(mk('circle', { cx: x, cy: y, r: R, fill: col[i], 'fill-opacity': '.28', stroke: col[i], 'stroke-width': '2' })));
     sets.forEach((n, i) => { const [x, y] = pos[i]; const t = mk('text', { x: three ? (i === 0 ? 70 : i === 1 ? 230 : 150) : (i === 0 ? 70 : 230), y: three ? (i === 2 ? 222 : 22) : 160, 'text-anchor': 'middle', fill: 'currentColor', 'font-size': '12', 'font-weight': '700' }); t.textContent = n.length > 22 ? n.slice(0, 21) + '…' : n; svg.append(t); });
     return svg;

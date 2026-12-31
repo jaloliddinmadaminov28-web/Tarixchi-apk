@@ -1,7 +1,7 @@
 // Ilova qobig'i oflayn ochilishi uchun. Avval internetdan olinadi (yangilanish darrov keladi),
 // internet bo'lmasa saqlangan nusxa beriladi. Server (API) so'rovlariga tegilmaydi.
-const CACHE = 'tarixchi-shell-6';
-const FILES = ['./', 'css/app.css',
+const CACHE = 'tarixchi-shell-7';
+const FILES = ['./', 'css/app.css', 'img/blackhole.webp',
   'js/i18n.js', 'js/config.js', 'js/mock.js', 'js/import.js', 'js/score.js', 'js/api.js', 'js/exam.js', 'js/offline.js', 'js/sections.js', 'js/library.js', 'js/app.js',
   'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
