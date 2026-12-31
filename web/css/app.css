@@ -51,9 +51,9 @@ select.opt,input.opt,textarea.opt{appearance:auto}
 
 /* ---- Qora tuynuk (tungi rejim) ---- */
 [data-theme=dark] body{background:#000}
-[data-theme=dark] body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:url("../img/blackhole.webp") center 82%/max(150%,520px) auto no-repeat;opacity:.8;animation:horizon 9s ease-in-out infinite alternate}
-@keyframes horizon{from{opacity:.66}to{opacity:.9}}
-[data-theme=dark] .screen{text-shadow:0 1px 4px rgba(0,0,0,.9)}
+[data-theme=dark] body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:url("../img/blackhole.webp") center bottom/cover no-repeat;opacity:.82}
+[data-theme=dark] .screen{text-shadow:0 1px 3px #000,0 0 8px rgba(0,0,0,.85)}
+[data-theme=dark] .screen .brand,[data-theme=dark] .screen .btn{text-shadow:none}
 @keyframes floaty{from{transform:translateY(0)}to{transform:translateY(-8px)}}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 
@@ -73,7 +73,7 @@ body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
 /* ---- Kirish ekrani ---- */
 .login{min-height:calc(100dvh - 48px - env(safe-area-inset-top,0px));justify-content:center;gap:20px;text-align:center;animation:rise .6s ease both}
 .logo{width:96px;height:96px;margin:0 auto;border-radius:50%;display:grid;place-items:center;font:700 54px Georgia,'Times New Roman',serif;color:#fff;background:radial-gradient(circle at 30% 25%,#fff1d8,#e08a2c 46%,#3a1c04);box-shadow:0 0 0 10px rgba(255,160,60,.12),0 0 64px rgba(255,160,60,.55);animation:floaty 3.2s ease-in-out infinite alternate}
-.brand{font-size:46px;line-height:52px;font-weight:700;margin:0;background:linear-gradient(90deg,#fff6e6,#ffc06a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand{font-size:36px;line-height:44px;white-space:nowrap;font-weight:700;margin:0;background:linear-gradient(90deg,#fff6e6,#ffc06a);-webkit-background-clip:text;background-clip:text;color:transparent}
 .tagline{margin:0;color:var(--mu);font-size:16px;line-height:24px}
 .glass{background:rgba(14,10,7,.55);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.13);border-radius:28px;padding:22px;text-align:left;box-shadow:0 20px 60px rgba(0,0,0,.45)}
 .glass label{color:var(--tx)}
@@ -95,7 +95,7 @@ button,input,select,textarea{font-family:Inter,system-ui,sans-serif}
 #top{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;background:var(--bg);border-bottom:1px solid var(--bd)}
 [data-theme=dark] #top{background:rgba(0,0,0,.66);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 #top[hidden]{display:none}
-.tbrand{font:700 22px Georgia,'Times New Roman',serif;color:var(--tx);text-decoration:none;letter-spacing:.3px}
+.tbrand{white-space:nowrap;font:700 18px Georgia,'Times New Roman',serif;color:var(--tx);text-decoration:none;letter-spacing:.3px}
 .lg{display:flex;background:var(--card);border:1px solid var(--bd);border-radius:999px;padding:3px}
 .lg button{border:0;background:none;color:var(--mu);font:700 12px Inter,system-ui,sans-serif;padding:6px 10px;border-radius:999px;cursor:pointer}
 .lg button.on{background:var(--ac);color:#fff}

@@ -554,7 +554,7 @@
       show(h('div', { class: 'login screen-inner', style: 'display:flex;flex-direction:column' },
         h('div', { class: 'lgb' }, [['uz', "O'zbekcha"], ['ru', 'Русский'], ['en', 'English']].map(([k, l]) => h('button', { type: 'button', 'data-notr': '', class: window.I18N.lang === k ? 'on' : '', onclick: () => changeLang(k) }, l))),
         h('div', { class: 'logo', 'aria-hidden': 'true' }, 'T'),
-        h('div', null, h('h1', { class: 'brand' }, 'Tarixchi'), h('p', { class: 'tagline' }, 'Testlar, AI ustoz va bilim poygasi')),
+        h('div', null, h('h1', { class: 'brand', 'data-notr': '' }, 'TARIXCHI 2.0'), h('p', { class: 'tagline' }, 'Testlar, AI ustoz va bilim poygasi')),
         h('div', { class: 'glass' }, form),
         h('p', { class: 'mu', style: 'margin:0' }, "Login va parolni o'qituvchingiz yoki administrator beradi.")));
     },
@@ -721,7 +721,7 @@
     $top.hidden = !!hide; document.body.classList.toggle('notop', !!hide);
     if (hide) return;
     const L = window.I18N.lang;
-    $top.replaceChildren(h('a', { class: 'tbrand', href: '#/', 'data-notr': '' }, 'Tarixchi'),
+    $top.replaceChildren(h('a', { class: 'tbrand', href: '#/', 'data-notr': '' }, 'TARIXCHI 2.0'),
       h('div', { class: 'row', style: 'gap:8px' },
         h('div', { class: 'lg', role: 'group', 'aria-label': 'Til' }, ['uz', 'ru', 'en'].map((k) => h('button', { type: 'button', 'data-notr': '', class: k === L ? 'on' : '', 'aria-pressed': String(k === L), onclick: () => changeLang(k) }, k.toUpperCase()))),
         themeBtn()));
