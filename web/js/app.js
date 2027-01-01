@@ -73,8 +73,8 @@
     $nav.replaceChildren(...items.map(([href, label, key]) => h('a', { href, 'aria-current': key === active ? 'page' : false }, icon(key), h('span', null, label))));
   }
   function theme() { return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
-  function applyTheme(t) { document.documentElement.setAttribute('data-theme', t); A.store.set('theme', t); }
-  applyTheme(A.store.get('theme') || 'dark');
+  function applyTheme(t) { document.documentElement.setAttribute('data-theme', t); A.store.set('rejim', t); }
+  document.documentElement.setAttribute('data-theme', A.store.get('rejim') || 'light');
   const themeBtn = () => h('button', { class: 'pill', 'aria-label': 'Tungi/kunduzgi rejim', onclick: () => { applyTheme(theme() === 'dark' ? 'light' : 'dark'); route(); } }, theme() === 'dark' ? '☀️' : '🌙');
 
   // Umumiy test dvigateli: savollarni birma-bir ko'rsatadi, javoblarni yig'ib serverga yuboradi.
@@ -552,6 +552,7 @@
         catch (x) { err.textContent = errText(x); btn.disabled = false; p.value = ''; p.focus(); }
       } }, field('Login', u), field('Parol', eye(p)), err, btn);
       show(h('div', { class: 'login screen-inner', style: 'display:flex;flex-direction:column' },
+        h('div', { class: 'ltheme' }, themeBtn()),
         h('div', { class: 'lgb' }, [['uz', "O'zbekcha"], ['ru', 'Русский'], ['en', 'English']].map(([k, l]) => h('button', { type: 'button', 'data-notr': '', class: window.I18N.lang === k ? 'on' : '', onclick: () => changeLang(k) }, l))),
         h('div', { class: 'logo', 'aria-hidden': 'true' }, 'T'),
         h('div', null, h('h1', { class: 'brand', 'data-notr': '' }, 'TARIXCHI 2.0'), h('p', { class: 'tagline' }, 'Testlar, AI ustoz va bilim poygasi')),
@@ -735,7 +736,7 @@
   async function route(force) {
     if (typeof force === 'string') { if (location.hash !== force) { location.replace(force); return; } }
     const parts = (location.hash.replace(/^#\/?/, '') || '').split('/');
-    document.documentElement.setAttribute('data-theme', parts[0] === 'login' ? 'dark' : (A.store.get('theme') || 'dark'));
+    document.documentElement.setAttribute('data-theme', A.store.get('rejim') || 'light');
     renderTop(parts[0] === 'login');
     if (!A.demo && !A.store.get('token') && parts[0] !== 'login') { location.replace('#/login'); return; }
     if (!A.demo && parts[0] === 'login' && A.store.get('token')) { location.replace('#/'); return; }

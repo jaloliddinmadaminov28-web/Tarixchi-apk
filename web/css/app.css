@@ -194,3 +194,12 @@ h2{font-size:16px;margin:12px 0 4px}
 .grid .card.stat .mu{flex-basis:auto;margin:0;max-width:100%;font-size:12px;line-height:16px;overflow-wrap:anywhere}
 /* Ruscha menyu yozuvlari sig'ishi uchun */
 html[lang=ru] nav a{font-size:10px;letter-spacing:-.2px;white-space:nowrap;min-width:0}
+
+/* ---- Kirish sahifasi: oq fon (birlamchi) va rejim tugmasi ---- */
+.ltheme{display:flex;justify-content:flex-end}
+[data-theme=light] body.notop{background:#fff}
+[data-theme=light] .brand{background:linear-gradient(90deg,#7c4a10,#c97a1e);-webkit-background-clip:text;background-clip:text;color:transparent}
+[data-theme=light] .glass{background:#fff;border-color:var(--bd);box-shadow:0 14px 40px rgba(16,24,40,.10)}
+[data-theme=light] .inp{background:#F4F6FA;border-color:var(--bd)}
+[data-theme=light] .lgb button{border-color:var(--bd);background:#F4F6FA}
+[data-theme=light] .lgb button.on{background:linear-gradient(120deg,#a85a12,#7c4a10);border-color:transparent}
