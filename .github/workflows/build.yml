@@ -101,6 +101,19 @@ jobs:
       - run: npx cap sync android
       - run: cd android && ./gradlew assembleDebug
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk Tarixchi.apk
+      - name: Doimiy kalit bilan imzolash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/tarixchi.p12"
+            "$BT/apksigner" sign --ks "$RUNNER_TEMP/tarixchi.p12" --ks-type PKCS12 --ks-pass pass:android --ks-key-alias androiddebugkey Tarixchi.apk
+            rm "$RUNNER_TEMP/tarixchi.p12"
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 yo'q - tasodifiy kalit ishlatildi, eski ilova ustidan o'rnatilmaydi"
+          fi
+          "$BT/apksigner" verify --print-certs Tarixchi.apk | grep SHA-256
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
