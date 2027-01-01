@@ -180,7 +180,8 @@
   function t(s) {
     if (lang === 'uz' || typeof s !== 'string' || !s) return s;
     const full = norm(s.trim());
-    if (SUB[subKey(full)]) return s.replace(s.trim(), () => SUB[subKey(full)][idx()]);
+    const bare = full.replace(/^[^\p{L}]+/u, ''); // "📖 Ona tili..." kabi belgili sarlavhalar
+    if (SUB[subKey(bare)]) return s.replace(s.trim(), () => full.slice(0, full.length - bare.length) + SUB[subKey(bare)][idx()]);
     if (W[full]) return s.replace(s.trim(), () => W[full][idx()]);
     for (const p of P) {
       const m2 = full.match(p.re);
