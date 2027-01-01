@@ -149,6 +149,24 @@
   for (const [k, v] of Object.entries(D)) T[norm(k)] = v;
   const idx = () => (lang === 'ru' ? 0 : 1);
   const W = {}, P = []; // qo'shimcha lug'at: aniq matnlar va ‹0› shablonlari
+  // Fan va javon nomlari: katta-kichik harf va ortiqcha bo'shliqqa qaramaydi
+  const SUB = {
+    'ona tili va adabiyot': ['Родной язык и литература', 'Mother tongue and literature'],
+    'ona tili': ['Родной язык', 'Mother tongue'], 'adabiyot': ['Литература', 'Literature'],
+    'sivilizatsiyalar tarixi': ['История цивилизаций', 'History of civilizations'],
+    'jahon tarixi': ['Всемирная история', 'World history'], "o'zbekiston tarixi": ['История Узбекистана', 'History of Uzbekistan'],
+    'tarixiy asar': ['Историческая литература', 'Historical works'],
+    'tarix jahon. seritifikat': ['Всемирная история (сертификат)', 'World history (certificate)'],
+    'tarix uzb. seeitifikat': ['История Узбекистана (сертификат)', 'History of Uzbekistan (certificate)'],
+  };
+  const subKey = (s) => norm(String(s)).toLowerCase().replace(/\s+/g, ' ');
+  // data-notr bilan chiqariladigan javon nomlari uchun: faqat tanish fan nomlari tarjima qilinadi
+  function subject(s) {
+    if (lang === 'uz') return s;
+    const hit = SUB[subKey(s)];
+    if (hit) return hit[idx()];
+    return /^(matematika|algebra|geometriya|fizika|kimyo|biologiya|geografiya|ingliz tili|rus tili|informatika|huquq)$/.test(subKey(s)) ? t(s) : s;
+  }
   function add(dict) {
     for (const k in dict) {
       if (!k.includes('‹')) { W[k] = dict[k]; continue; }
@@ -162,6 +180,7 @@
   function t(s) {
     if (lang === 'uz' || typeof s !== 'string' || !s) return s;
     const full = norm(s.trim());
+    if (SUB[subKey(full)]) return s.replace(s.trim(), () => SUB[subKey(full)][idx()]);
     if (W[full]) return s.replace(s.trim(), () => W[full][idx()]);
     for (const p of P) {
       const m2 = full.match(p.re);
@@ -189,7 +208,7 @@
   // alert / confirm / prompt ham tarjima qilinadi
   for (const f of ['alert', 'confirm', 'prompt']) { const o = window[f].bind(window); window[f] = (m, ...r) => o(t(String(m)), ...r); }
   window.I18N = {
-    get lang() { return lang; }, t, add, locale: () => (lang === 'ru' ? 'ru-RU' : lang === 'en' ? 'en-GB' : 'uz-UZ'),
+    get lang() { return lang; }, t, add, subject, locale: () => (lang === 'ru' ? 'ru-RU' : lang === 'en' ? 'en-GB' : 'uz-UZ'),
     set(l) { if (!['uz', 'ru', 'en'].includes(l) || l === lang) return false; lang = l; store.set('lang', l); document.documentElement.lang = l; return true; },
   };
 })();

@@ -3,6 +3,7 @@ window.TarixLib = function (c) {
   const { h, show, loading, setNav, A, errText, isTeacher, fail } = c;
   const row = (...k) => h('div', { class: 'row', style: 'justify-content:flex-start' }, ...k);
   const back = (href) => h('a', { class: 'pill', href, 'aria-label': 'Orqaga' }, '←');
+  const subj = (n) => (window.I18N ? window.I18N.subject(n) : n);
   const SEC = { textbook: ['📘', 'Sinf darsliklari'], fiction: ['📖', 'Badiiy adabiyot'], audio: ['🎧', 'Audiokitoblar'] };
   const link = (href, icon, title, sub) => h('a', { class: 'card', href, style: 'margin-bottom:8px' }, h('span', { class: 'ico' }, icon), h('span', { class: 'grow' }, h('b', { 'data-notr': title.notr ? '' : false }, title.text ?? title), sub ? h('div', { class: 'mu' }, sub) : null));
   const raw = (text) => ({ text, notr: true }); // foydalanuvchi yozgan nomlar tarjima qilinmaydi
@@ -83,7 +84,7 @@ window.TarixLib = function (c) {
     const add = async (title) => { await A.shelfAdd({ section: 'textbook', title, grade }); await S.grade(g); };
     const have = new Set(list.map((s) => s.title.toLowerCase()));
     show(row(back('#/library/textbook'), h('h1', null, `${grade}-sinf`)),
-      list.length ? h('div', { class: 'grid' }, list.map((s) => tile('#/shelf/' + s.id, '📘', s.title, `${s.books} ta kitob`, true))) : h('p', { class: 'mu' }, "Bu sinfga hali fan qo'shilmagan."),
+      list.length ? h('div', { class: 'grid' }, list.map((s) => tile('#/shelf/' + s.id, '📘', subj(s.title), `${s.books} ta kitob`, true))) : h('p', { class: 'mu' }, "Bu sinfga hali fan qo'shilmagan."),
       isTeacher() ? [h('h2', null, "Fan qo'shish"),
         h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px' }, SUBJECTS.filter((n) => !have.has(n.toLowerCase())).map((n) => h('button', { class: 'pill', type: 'button', 'data-notr': '', style: 'color:var(--tx)', onclick: async (e) => {
           e.target.disabled = true; try { await add(n); } catch (x) { e.target.disabled = false; err.textContent = errText(x); }
@@ -181,7 +182,7 @@ window.TarixLib = function (c) {
     const err = msg();
     show(row(back('#/library'), h('h1', null, SEC[section][1])),
       list.length ? null : h('p', { class: 'mu' }, "Hali javon yo'q."),
-      list.map((s) => link('#/shelf/' + s.id, '🗂️', raw(s.title), `${s.books} ta kitob`)),
+      list.map((s) => link('#/shelf/' + s.id, '🗂️', raw(subj(s.title)), `${s.books} ta kitob`)),
       isTeacher() ? form('Yangi javon', err, [input('title', 'Janr nomi', { required: true })], "Javon qo'shish", async (f) => {
         await A.shelfAdd({ section, title: f.title.value }); await S.library(section);
       }) : null);
@@ -215,7 +216,7 @@ window.TarixLib = function (c) {
     const up = textbook ? '#/grade/' + r.shelf.grade : '#/library/' + r.shelf.section;
     // darslikda kitob(lar) fayllari shu sahifaning o'zida ko'rinadi (ikki qismli fanlarda ikkalasi ham)
     const full = textbook ? await Promise.all(r.books.map((b) => A.book(b.id))) : null;
-    show(row(back(up), h('h1', { 'data-notr': '' }, r.shelf.title)),
+    show(row(back(up), h('h1', { 'data-notr': '' }, subj(r.shelf.title))),
       textbook ? h('p', { class: 'mu', style: 'margin-top:-6px' }, `${r.shelf.grade}-sinf`) : null,
       r.books.length ? null : h('p', { class: 'mu' }, "Bu javonda hali kitob yo'q."),
       textbook ? r.books.map((b, n) => h('section', null, h('h2', { 'data-notr': '' }, b.title),
