@@ -155,6 +155,9 @@
     'ona tili': ['Родной язык', 'Mother tongue'], 'adabiyot': ['Литература', 'Literature'],
     'sivilizatsiyalar tarixi': ['История цивилизаций', 'History of civilizations'],
     'jahon tarixi': ['Всемирная история', 'World history'], "o'zbekiston tarixi": ['История Узбекистана', 'History of Uzbekistan'],
+    'matematika': ['Математика', 'Mathematics'], 'algebra': ['Алгебра', 'Algebra'], 'geometriya': ['Геометрия', 'Geometry'], 'fizika': ['Физика', 'Physics'],
+    'kimyo': ['Химия', 'Chemistry'], 'biologiya': ['Биология', 'Biology'], 'geografiya': ['География', 'Geography'], 'ingliz tili': ['Английский язык', 'English'],
+    'rus tili': ['Русский язык', 'Russian'], 'informatika': ['Информатика', 'Computer science'], 'huquq': ['Право', 'Law'],
     'tarixiy asar': ['Историческая литература', 'Historical works'],
     'tarix jahon. seritifikat': ['Всемирная история (сертификат)', 'World history (certificate)'],
     'tarix uzb. seeitifikat': ['История Узбекистана (сертификат)', 'History of Uzbekistan (certificate)'],
@@ -164,8 +167,7 @@
   function subject(s) {
     if (lang === 'uz') return s;
     const hit = SUB[subKey(s)];
-    if (hit) return hit[idx()];
-    return /^(matematika|algebra|geometriya|fizika|kimyo|biologiya|geografiya|ingliz tili|rus tili|informatika|huquq)$/.test(subKey(s)) ? t(s) : s;
+    return hit ? hit[idx()] : s;
   }
   function add(dict) {
     for (const k in dict) {
