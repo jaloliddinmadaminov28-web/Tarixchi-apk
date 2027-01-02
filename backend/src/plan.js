@@ -17,27 +17,35 @@ function build([text, right, w1, w2, w3, explanation]) {
 async function seed(env) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS plan_topics (topic_id INTEGER PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE, track TEXT NOT NULL, ord INTEGER NOT NULL, grade INTEGER NOT NULL, pages TEXT, seeded INTEGER NOT NULL DEFAULT 0, UNIQUE (track, ord))').run();
   const { results: have } = await env.DB.prepare('SELECT topic_id, track, ord, seeded FROM plan_topics').all();
-  if (have.reduce((n, t) => n + t.seeded + 1, 0) >= VERSION) return;
+  if (have.reduce((n, t) => n + t.seeded + 1, 0) >= VERSION) return true;
+  const subs = (await env.DB.prepare("SELECT id, slug FROM subjects WHERE slug IN ('jahon-tarix', 'uz-tarix')").all()).results;
+  // bepul tarifda bitta so'rovga 50 ta baza amali: har safar ko'pi bilan 15 mavzu, qolgani keyingi so'rovda
+  let work = 0;
   for (const t of DATA) {
     const ord = t.grade * 100 + t.n;
-    let row = have.find((x) => x.track === t.track && x.ord === ord);
-    if (row && row.seeded >= t.q.length) continue;
-    const sub = await env.DB.prepare('SELECT id FROM subjects WHERE slug = ?').bind(SLUG[t.track]).first();
-    if (!sub) continue;
-    if (!row) {
-      // UNIQUE (track, ord): bir vaqtda ikki so'rov kelsa, ikkinchisi xato beradi va keyingi safar davom etadi
-      const title = `${t.grade}-sinf · ${t.title}`;
-      const r = await env.DB.prepare('INSERT INTO topics (subject_id, title, sort, unlock_pct) VALUES (?, ?, ?, 0)').bind(sub.id, title, ord).run();
-      row = { topic_id: r.meta.last_row_id, seeded: 0 };
-      await env.DB.prepare('INSERT INTO plan_topics (topic_id, track, ord, grade, pages) VALUES (?, ?, ?, ?, ?)').bind(row.topic_id, t.track, ord, t.grade, t.pages).run();
+    const row = have.find((x) => x.track === t.track && x.ord === ord);
+    const sub = subs.find((x) => x.slug === SLUG[t.track]);
+    if (!sub || (row && row.seeded >= t.q.length)) continue;
+    if (++work > 15) return false;
+    const add = (id, from) => t.q.slice(from).map(build).map((q) => env.DB.prepare('INSERT INTO questions (topic_id, text, options, correct, explanation) VALUES (?, ?, ?, ?, ?)')
+      .bind(id, q.text, JSON.stringify(q.options), q.correct, q.explanation));
+    if (row) {
+      // band qilish: bir savol ikki marta qo'shilmasin
+      const claim = await env.DB.prepare('UPDATE plan_topics SET seeded = ? WHERE topic_id = ? AND seeded = ?').bind(t.q.length, row.topic_id, row.seeded).run();
+      if (claim.meta.changes === 1) await env.DB.batch(add(row.topic_id, row.seeded));
+      continue;
     }
-    // band qilish: bir savol ikki marta qo'shilmasin
-    const claim = await env.DB.prepare('UPDATE plan_topics SET seeded = ? WHERE topic_id = ? AND seeded = ?').bind(t.q.length, row.topic_id, row.seeded).run();
-    if (claim.meta.changes !== 1) continue;
-    const stmts = t.q.slice(row.seeded).map(build).map((q) => env.DB.prepare('INSERT INTO questions (topic_id, text, options, correct, explanation) VALUES (?, ?, ?, ?, ?)')
-      .bind(row.topic_id, q.text, JSON.stringify(q.options), q.correct, q.explanation));
-    if (stmts.length) await env.DB.batch(stmts);
+    const r = await env.DB.prepare('INSERT INTO topics (subject_id, title, sort, unlock_pct) VALUES (?, ?, ?, 0)').bind(sub.id, `${t.grade}-sinf · ${t.title}`, ord).run();
+    const id = r.meta.last_row_id;
+    try {
+      // bitta tranzaksiya; UNIQUE (track, ord) bir vaqtda kelgan ikkinchi so'rovni to'xtatadi
+      await env.DB.batch([env.DB.prepare('INSERT INTO plan_topics (topic_id, track, ord, grade, pages, seeded) VALUES (?, ?, ?, ?, ?, ?)').bind(id, t.track, ord, t.grade, t.pages, t.q.length), ...add(id, 0)]);
+    } catch (e) {
+      await env.DB.prepare('DELETE FROM topics WHERE id = ?').bind(id).run();
+      throw e;
+    }
   }
+  return true;
 }
 
 export const isPlanTopic = async (env, id) => {
@@ -46,7 +54,7 @@ export const isPlanTopic = async (env, id) => {
 
 export async function plan(req, env, path, user, json) {
   if (req.method !== 'GET') return json({ error: 'not_found' }, 404);
-  if (!ready.has(env.DB)) ready.set(env.DB, seed(env).catch((e) => { ready.delete(env.DB); throw e; }));
+  if (!ready.has(env.DB)) ready.set(env.DB, seed(env).then((all) => { if (!all) ready.delete(env.DB); }, (e) => { ready.delete(env.DB); throw e; }));
   await ready.get(env.DB);
 
   const m = path.match(/^\/plan\/topics\/(\d+)$/);
