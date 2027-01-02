@@ -100,6 +100,7 @@ window.TarixExt = function (c) {
     setNav('home'); loading();
     // MOCK imtihoni faqat Milliy sertifikatda; internet bo'lmasa ham ochiladi (yuklab olingan variantlar)
     const mockCard = !uni && !A.demo ? h('a', { class: 'card', href: '#/mock' }, h('span', { class: 'ico' }, '⏱️'), h('span', { class: 'grow' }, h('b', null, 'MOCK imtihoni'), h('div', { class: 'mu' }, '45 topshiriq · 90 daqiqa · Rasch bali'))) : null;
+    const planCard = !uni && !A.demo ? h('a', { class: 'card', href: '#/plan' }, h('span', { class: 'ico' }, '🗓️'), h('span', { class: 'grow' }, h('b', null, 'Kunlik reja'), h('div', { class: 'mu' }, "Har kuni 4 ta Jahon va 4 ta O'zbekiston mavzusi"))) : null;
     let subs, hist;
     try { [subs, hist] = await Promise.all([A.certSubjects(track), A.certHistory(track)]); }
     catch (e) { if (e.message !== 'network' || !mockCard) throw e; return show(row(back('#/'), h('h1', null, 'Milliy sertifikat')), mockCard, h('p', { class: 'mu' }, "Internet yo'q: fan sinovlari internet bilan ochiladi.")); }
@@ -110,7 +111,7 @@ window.TarixExt = function (c) {
       try { const ex = await A.certStart(slug, n, track); runQuiz(ex.questions, (answers) => A.certSubmit(ex.id, answers), base, (r) => certResult(r, base), { limitMs: ex.limit_ms }); }
       catch (x) { msg.textContent = errText(x); btns.forEach((b) => { b.disabled = false; }); }
     };
-    show(row(back('#/'), h('h1', null, uni ? 'UNIVERSITET FANLARI' : 'Milliy sertifikat')), mockCard,
+    show(row(back('#/'), h('h1', null, uni ? 'UNIVERSITET FANLARI' : 'Milliy sertifikat')), planCard, mockCard,
       h('div', { class: 'note' }, "Bu rasmiy imtihon emas: vaqt cheklangan sinov mashqi. Savollar fanning barcha mavzularidan tasodifiy olinadi. Har savolga 1,5 daqiqa."), msg,
       subs.length ? subs.map((s) => {
         const counts = [10, 20, 30, 45].filter((n) => n <= s.questions); if (!counts.length && s.questions >= 5) counts.push(s.questions);

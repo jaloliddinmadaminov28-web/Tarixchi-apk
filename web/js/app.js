@@ -115,7 +115,7 @@
         $app.querySelector('main').append(next); next.focus();
       } }, o));
       show(h('div', { class: 'row' }, h('a', { class: 'pill', href: exitHref, 'aria-label': 'Chiqish' }, '✕'), h('span', { class: 'mu' }, `Savol ${i + 1} / ${qs.length}`), opts && opts.limitMs ? tm : null),
-        bar(Math.round(100 * i / qs.length)), h('h1', { style: 'font-size:21px;line-height:28px' }, q.text), opts2);
+        bar(Math.round(100 * i / qs.length)), h('h1', { style: 'font-size:' + (q.text.length > 140 ? '17px;line-height:25px' : '21px;line-height:28px') + ';white-space:pre-line' }, q.text), opts2);
     };
     render();
   }
@@ -130,7 +130,7 @@
       h('div', { class: 'row', style: 'gap:8px' }, h('a', { class: 'btn', style: 'flex:1', href: base }, 'Yana urinish'), h('a', { class: 'btn ghost', style: 'flex:1', href: '#/mistakes' }, 'Xatolar daftari')),
       h('h2', null, 'Savollar tahlili'),
       r.review.map((x, n) => h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:6px;margin-bottom:8px;' + (x.ok ? '' : 'border-color:var(--bad)') },
-        h('b', null, `${n + 1}. ${x.text}`),
+        h('b', { style: 'white-space:pre-line' }, `${n + 1}. ${x.text}`),
         x.options.map((o, k) => h('div', { style: k === x.correct ? 'color:var(--ok);font-weight:600' : k === x.chosen ? 'color:var(--bad)' : 'opacity:.8' }, `${'ABCDEF'[k] || k + 1}) ${o}${k === x.correct ? ' ✓' : k === x.chosen ? ' ✗ (sizning javobingiz)' : ''}`)),
         x.chosen == null ? h('div', { class: 'mu' }, 'Javob berilmagan') : null,
         x.explanation ? h('div', { class: 'mu' }, '💡 ' + x.explanation) : null)));
@@ -728,6 +728,7 @@
         themeBtn()));
   }
   Object.assign(screens, window.TarixExt ? window.TarixExt({ h, show, loading, setNav, A, errText, runQuiz, route: (x) => route(x), isTeacher, certResult, KEY_PRICE, fail, bar }) : {});
+  Object.assign(screens, window.TarixPlan({ h, show, loading, setNav, A, errText, runQuiz, route: (x) => route(x) }));
   Object.assign(screens, window.TarixExam({ h, show, loading, setNav, A, errText, route: (x) => route(x) }));
   Object.assign(screens, window.TarixLib({ h, show, loading, setNav, A, errText, route: (x) => route(x), isTeacher, fail }));
   const offlinePage = () => { setNav('home'); show(h('div', { class: 'card', style: 'flex-direction:column;align-items:stretch;gap:8px' },

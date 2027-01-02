@@ -1537,3 +1537,32 @@ window.I18N.add({
   "‹0› kun": ["‹0› дн.", "‹0› days"], "‹0› dinor": ["‹0› динаров", "‹0› dinars"], "‹0› ta": ["‹0›", "‹0›"],
   ".xlsx, CSV yoki nusxalab qo'yish": [".xlsx, CSV или вставка", ".xlsx, CSV or paste"], "Ustunlar:": ["Столбцы:", "Columns:"]
 });
+window.I18N.add({
+  "Kunlik reja": ["План на день", "Daily plan"],
+  "Har kuni 4 ta Jahon va 4 ta O'zbekiston mavzusi": ["Каждый день 4 темы по всемирной истории и 4 по истории Узбекистана", "4 World and 4 Uzbekistan history topics every day"],
+  "Reja hali tayyor emas.": ["План ещё не готов.", "The plan is not ready yet."],
+  "Oldingi kun": ["Предыдущий день", "Previous day"], "Keyingi kun": ["Следующий день", "Next day"],
+  "‹0›-kun / ‹0›": ["День ‹0› / ‹0›", "Day ‹0› / ‹0›"],
+  "Avval darslikdan o'qing, keyin savollarga javob bering. Qoldi: ‹0› ta mavzu.": ["Сначала прочитайте учебник, потом ответьте на вопросы. Осталось тем: ‹0›.", "Read the textbook first, then answer. Topics left: ‹0›."],
+  "Bu kunning rejasi bajarildi 🎉": ["План на этот день выполнен 🎉", "This day's plan is done 🎉"],
+  "Takrorlash vaqti": ["Время повторить", "Time to review"],
+  "‹0› ta savol takrorlashni kutyapti": ["Вопросов на повторение: ‹0›", "Questions to review: ‹0›"],
+  "🔔 Eslatmalar": ["🔔 Напоминания", "🔔 Reminders"],
+  "Eslatma kelishi uchun yangi APK ilovani o'rnating.": ["Чтобы получать напоминания, установите новое APK.", "Install the new APK to get reminders."],
+  "Eslatmalar yoqilgan ✓": ["Напоминания включены ✓", "Reminders are on ✓"],
+  "Eslatmalar hali yoqilmagan": ["Напоминания ещё не включены", "Reminders are off"],
+  "O'qish vaqti": ["Время чтения", "Reading time"], "Savol-javob vaqti": ["Время вопросов", "Quiz time"],
+  "📖 O'qish vaqti": ["📖 Время читать", "📖 Reading time"], "❓ Savol-javob vaqti keldi": ["❓ Время вопросов", "❓ Quiz time"],
+  "Bugungi reja: 4 ta Jahon va 4 ta O'zbekiston tarixi mavzusi.": ["Сегодня: 4 темы всемирной истории и 4 темы истории Узбекистана.", "Today: 4 World and 4 Uzbekistan history topics."],
+  "O'qigan mavzularingizni tekshiramiz.": ["Проверим прочитанные темы.", "Let's check what you read."],
+  "Eslatmani saqlash": ["Сохранить напоминания", "Save reminders"],
+  "Telefon sozlamalarida bildirishnomaga ruxsat bering.": ["Разрешите уведомления в настройках телефона.", "Allow notifications in phone settings."],
+  "Eslatmani yoqib bo'lmadi.": ["Не удалось включить напоминания.", "Couldn't turn reminders on."],
+  "Xato savollar 1, 3, 7 va 14 kundan keyin qayta so'raladi.": ["Ошибки повторятся через 1, 3, 7 и 14 дней.", "Mistakes come back after 1, 3, 7 and 14 days."],
+  "Rejaga qaytish": ["Вернуться к плану", "Back to plan"],
+  "Mavzu": ["Тема", "Topic"],
+  "1-qadam: darslikdan o'qing (‹0›).": ["Шаг 1: прочитайте в учебнике (‹0›).", "Step 1: read the textbook (‹0›)."],
+  "📚 Kutubxonani ochish": ["📚 Открыть библиотеку", "📚 Open library"],
+  "2-qadam: ‹0› ta savolga kitobga qaramay javob bering.": ["Шаг 2: ответьте на вопросы (‹0›), не глядя в книгу.", "Step 2: answer ‹0› questions without the book."],
+  "Savol-javobni boshlash": ["Начать вопросы", "Start the quiz"]
+});

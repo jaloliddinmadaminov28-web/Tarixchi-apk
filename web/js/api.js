@@ -150,6 +150,8 @@
     adminUpdate: (id, d) => call(`/admin/users/${id}`, { method: 'POST', body: JSON.stringify(d) }),
     adminPassword: (id) => call(`/admin/users/${id}/password`, { method: 'POST', body: '{}' }),
     me: () => call('/me'),
+    plan: () => call('/plan'),
+    planTopic: (id) => call('/plan/topics/' + id),
     subjects: (section) => call('/subjects' + (section ? '?section=' + section : '')),
     topics: async (slug) => { const list = await call(`/subjects/${slug}/topics`); setTimeout(() => prefetch(list), 300); return list; },
     questions: (id) => call(`/topics/${id}/questions`).catch((e) => { const m = peek(`/topics/${id}/questions?meta=1`); if (temporary(e) && m) return m.questions; throw e; }),

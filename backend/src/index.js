@@ -1,6 +1,7 @@
 // Tarixchi 2.0 API (Cloudflare Worker + D1)
 import { library, serveFile } from './library.js';
 import { mockExam, mockAdmin } from './mockexam.js';
+import { plan, isPlanTopic } from './plan.js';
 
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -260,6 +261,7 @@ async function topicsFor(env, user, subjectId) {
 }
 
 async function isUnlocked(env, user, topicId) {
+  if (await isPlanTopic(env, topicId)) return true;
   const t = await env.DB.prepare('SELECT subject_id FROM topics WHERE id = ?').bind(topicId).first();
   if (!t) return false;
   const list = await topicsFor(env, user, t.subject_id);
@@ -677,6 +679,7 @@ async function handle(req, env) {
       const user = await authUser(req, env);
       if (!user) return json({ error: 'unauthorized' }, 401, h);
       if (path === '/library' || path.startsWith('/library/')) return await library(req, env, url, path, user, rank[user.role] >= rank.teacher, (body, status = 200) => json(body, status, h));
+      if (path === '/plan' || path.startsWith('/plan/')) return await plan(req, env, path, user, (body, status = 200) => json(body, status, h));
       if (path === '/mocks' || path.startsWith('/mocks/')) return await mockExam(req, env, path, user, (body, status = 200) => json(body, status, h),
         (system, prompt, lang) => askModel(env, user, [{ role: 'system', content: system + langNote(lang) }, { role: 'user', content: prompt }]));
 
